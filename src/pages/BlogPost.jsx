@@ -11,10 +11,9 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaDescription } from '../hooks/useMetaDescription'
 import { useCanonicalUrl } from '../hooks/useCanonicalUrl'
 import { useMetaRobots } from '../hooks/useMetaRobots'
-import { useAdmin } from '../context/AdminContext'
-import { useAccount } from '../context/AccountContext'
-import { useToast } from '../context/ToastContext'
-import { toggleFollow } from '../data/accountStore'
+import { useAdmin } from '../hooks/useAdmin'
+import { useAccount } from '../hooks/useAccount'
+import { useFollow, followStateFrom } from '../hooks/useFollow'
 import { initials } from '../lib/initials'
 import { PostCover } from '../components/PostCover'
 import { Reveal } from '../components/Reveal'
@@ -27,8 +26,12 @@ import { Poll } from '../components/Poll'
 import { Quiz } from '../components/Quiz'
 import { SuggestEdit } from '../components/SuggestEdit'
 import { ListenButton } from '../components/ListenButton'
+import { UpNext } from '../components/UpNext'
+import { MarkAsRead } from '../components/MarkAsRead'
+import { ReadingMeter } from '../components/ReadingMeter'
 import { formatDate } from '../lib/formatDate'
 import './BlogPost.css'
+import portrait from '../assets/ian-tirop.jpg'
 
 export function BlogPost() {
   const { slug } = useParams()
@@ -41,14 +44,14 @@ function BlogPostView({ slug }) {
   const token = searchParams.get('token') || undefined
   const { effectiveIsAdmin } = useAdmin()
   const { account } = useAccount()
-  const showToast = useToast()
+  const { followState, setFollowState, followBusy, toggleFollowing } = useFollow()
 
   const [post, setPost] = useState(null)
   const [notFound, setNotFound] = useState(false)
-  const [related, setRelated] = useState([])
+  // Every published post — the source for prev/next, related posts, and
+  // the series list.
+  const [allPosts, setAllPosts] = useState([])
   const [activeHeadingId, setActiveHeadingId] = useState(null)
-  const [followState, setFollowState] = useState(null)
-  const [followBusy, setFollowBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -64,9 +67,7 @@ function BlogPostView({ slug }) {
     const alreadyHavePost = preloaded?.slug === slug
     if (alreadyHavePost) {
       setPost(preloaded)
-      if (preloaded.author) {
-        setFollowState({ following: preloaded.author.isFollowing, followerCount: preloaded.author.followerCount })
-      }
+      if (preloaded.author) setFollowState(followStateFrom(preloaded.author))
     } else {
       setPost(null)
       setFollowState(null)
@@ -76,9 +77,7 @@ function BlogPostView({ slug }) {
       .then((fetched) => {
         if (cancelled) return
         setPost(fetched)
-        if (fetched.author) {
-          setFollowState({ following: fetched.author.isFollowing, followerCount: fetched.author.followerCount })
-        }
+        if (fetched.author) setFollowState(followStateFrom(fetched.author))
       })
       .catch(() => {
         if (!cancelled) setNotFound(true)
@@ -86,7 +85,7 @@ function BlogPostView({ slug }) {
 
     getAllPosts()
       .then((all) => {
-        if (!cancelled) setRelated(all)
+        if (!cancelled) setAllPosts(all)
       })
       .catch(() => {})
 
@@ -148,28 +147,20 @@ function BlogPostView({ slug }) {
     }
   }
 
-  const publishedOrder = related.filter((candidate) => candidate.status === 'published')
+  const publishedOrder = allPosts.filter((candidate) => candidate.status === 'published')
   const currentIndex = publishedOrder.findIndex((candidate) => candidate.slug === post.slug)
   const prev = currentIndex >= 0 ? publishedOrder[currentIndex + 1] : undefined
   const next = currentIndex > 0 ? publishedOrder[currentIndex - 1] : undefined
-  const relatedPosts = getRelatedPosts(related, post, 3)
+  const isPublished = post.status === 'published'
+  const relatedCandidates = getRelatedPosts(allPosts, post, 4)
+  const upNextAfter = isPublished ? getUpNextPosition(post.content) : -1
+  const upNextPost = upNextAfter >= 0 ? relatedCandidates[0] : undefined
+  // Don't suggest the mid-article pick a second time in the grid below.
+  const relatedPosts = relatedCandidates.filter((candidate) => candidate !== upNextPost).slice(0, 3)
   const headings = getHeadings(post.content)
   const isLongPost = countWords(post.content) >= 1500
   const canEditAsOwner = Boolean(token && post.status === 'pending')
   const extras = getPostExtras(post.slug)
-  const handleToggleFollow = async () => {
-    if (!post.author || followBusy) return
-    setFollowBusy(true)
-    try {
-      const result = await toggleFollow(post.author.id)
-      setFollowState({ following: result.following, followerCount: result.followerCount })
-      showToast(result.following ? `Following ${post.author.displayName}` : `Unfollowed ${post.author.displayName}`)
-    } catch (err) {
-      showToast(err.message || 'Could not update that right now.', { type: 'error' })
-    } finally {
-      setFollowBusy(false)
-    }
-  }
 
   const seriesPosts = post.seriesName
     ? publishedOrder
@@ -197,7 +188,7 @@ function BlogPostView({ slug }) {
         </Link>
       )}
 
-      <PostCover cover={post.cover} size="banner" />
+      <PostCover cover={post.cover} size="banner" fallbackSeed={post.slug} tags={post.tags} />
 
       <header className="post-header fade-in-up">
         <div className="post-row-tags">
@@ -256,8 +247,12 @@ function BlogPostView({ slug }) {
       )}
 
       <div className="prose">
-        <ContentBlocks content={post.content} />
+        <ContentBlocks
+          content={post.content}
+          interlude={upNextPost && { afterIndex: upNextAfter, node: <UpNext post={upNextPost} /> }}
+        />
       </div>
+      {isPublished && <MarkAsRead slug={post.slug} />}
 
       {post.link && (
         <a
@@ -302,74 +297,26 @@ function BlogPostView({ slug }) {
       )}
 
       <Reveal>
-        {post.author ? (
-          <div className="author-card">
-            <Link to={`/reader/${post.author.id}`}>
-              {post.author.avatarUrl ? (
-                <img src={post.author.avatarUrl} alt="" className="author-avatar author-avatar-photo" />
-              ) : (
-                <div className="author-avatar" aria-hidden="true">
-                  {initials(post.author.displayName)}
-                </div>
-              )}
-            </Link>
-            <div className="author-card-info">
-              <p className="author-name">
-                Written by <Link to={`/reader/${post.author.id}`}>{post.author.displayName}</Link>
-              </p>
-              <p className="author-followers">
-                {followState?.followerCount ?? post.author.followerCount}{' '}
-                {(followState?.followerCount ?? post.author.followerCount) === 1 ? 'follower' : 'followers'}
-              </p>
-            </div>
-            {account && account.id !== post.author.id && (
-              <button
-                type="button"
-                className={`btn ${followState?.following ? 'btn-ghost' : 'btn-primary'} follow-btn`}
-                onClick={handleToggleFollow}
-                disabled={followBusy}
-              >
-                {followState?.following ? 'Following' : 'Follow'}
-              </button>
-            )}
-            {!account && (
-              <Link to="/account/login" className="btn btn-ghost follow-btn">
-                Log in to follow
-              </Link>
-            )}
-          </div>
-        ) : post.submittedByName ? (
-          <div className="author-card">
-            <div className="author-avatar" aria-hidden="true">
-              {initials(post.submittedByName)}
-            </div>
-            <div>
-              <p className="author-name">Written by {post.submittedByName}</p>
-            </div>
-          </div>
-        ) : (
-          <div className="author-card">
-            <div className="author-avatar" aria-hidden="true">
-              IT
-            </div>
-            <div>
-              <p className="author-name">Written by Ian Tirop</p>
-              <Link to="/about" className="author-link">
-                More about me
-              </Link>
-            </div>
-          </div>
-        )}
+        <AuthorCard
+          post={post}
+          account={account}
+          followState={followState}
+          followBusy={followBusy}
+          onToggleFollow={() => toggleFollowing(post.author)}
+        />
       </Reveal>
 
       {post.status === 'published' && relatedPosts.length > 0 && (
         <Reveal as="section" className="related-posts">
-          <h2>Related posts</h2>
+          <div className="related-posts-heading">
+            <h2>Keep reading</h2>
+            <ReadingMeter posts={allPosts} className="related-reading-meter" />
+          </div>
           <div className="related-grid">
             {relatedPosts.map((relatedPost, index) => (
               <Reveal as="div" key={relatedPost.slug} delay={index * 90}>
                 <Link to={getPostPath(relatedPost)} className="card related-card">
-                  <PostCover cover={relatedPost.cover} size="card" />
+                  <PostCover cover={relatedPost.cover} size="card" fallbackSeed={relatedPost.slug} tags={relatedPost.tags} />
                   <div className="related-card-body">
                     <h3>{relatedPost.title}</h3>
                     <p>{relatedPost.excerpt}</p>
@@ -400,5 +347,92 @@ function BlogPostView({ slug }) {
         </Reveal>
       )}
     </article>
+  )
+}
+
+// Where the mid-article "Up next" card goes: just before the section
+// heading nearest the middle, so it sits between two sections instead of
+// interrupting a paragraph run. Short posts (and ones with no break past
+// the intro) get no card — -1 means "don't show one".
+function getUpNextPosition(content) {
+  if (content.length < 6) return -1
+  const middle = content.length / 2
+  let best = -1
+  content.forEach((block, index) => {
+    if (block.type !== 'h3' || index < 3 || index > content.length - 2) return
+    if (best === -1 || Math.abs(index - middle) < Math.abs(best + 1 - middle)) best = index - 1
+  })
+  return best
+}
+
+// The "Written by" card at the end of a post: a reader author's linked
+// byline with a follow button, a credited-but-anonymous submitter, or Ian.
+function AuthorCard({ post, account, followState, followBusy, onToggleFollow }) {
+  const { author } = post
+
+  if (!author && post.submittedByName) {
+    return (
+      <div className="author-card">
+        <div className="author-avatar" aria-hidden="true">
+          {initials(post.submittedByName)}
+        </div>
+        <div>
+          <p className="author-name">Written by {post.submittedByName}</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!author) {
+    return (
+      <div className="author-card">
+        <img className="author-avatar author-avatar-photo" src={portrait} alt="" loading="lazy" />
+        <div>
+          <p className="author-name">Written by Ian Tirop</p>
+          <Link to="/about" className="author-link">
+            More about me
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const followerCount = followState?.followerCount ?? author.followerCount
+
+  return (
+    <div className="author-card">
+      <Link to={`/reader/${author.id}`} aria-label={`${author.displayName}'s profile`}>
+        {author.avatarUrl ? (
+          <img src={author.avatarUrl} alt="" className="author-avatar author-avatar-photo" />
+        ) : (
+          <div className="author-avatar" aria-hidden="true">
+            {initials(author.displayName)}
+          </div>
+        )}
+      </Link>
+      <div className="author-card-info">
+        <p className="author-name">
+          Written by <Link to={`/reader/${author.id}`}>{author.displayName}</Link>
+        </p>
+        <p className="author-followers">
+          {followerCount} {followerCount === 1 ? 'follower' : 'followers'}
+        </p>
+      </div>
+      {account && account.id !== author.id && (
+        <button
+          type="button"
+          className={`btn ${followState?.following ? 'btn-ghost' : 'btn-primary'} follow-btn`}
+          onClick={onToggleFollow}
+          disabled={followBusy}
+        >
+          {followState?.following ? 'Following' : 'Follow'}
+        </button>
+      )}
+      {!account && (
+        <Link to="/account/login" className="btn btn-ghost follow-btn">
+          Log in to follow
+        </Link>
+      )}
+    </div>
   )
 }

@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/apiClient'
-
-const AdminContext = createContext(null)
+import { AdminContext } from '../hooks/useAdmin'
 
 const VIEW_MODE_KEY = 'blog:viewMode'
 
@@ -73,10 +72,4 @@ export function AdminProvider({ children }) {
       {children}
     </AdminContext.Provider>
   )
-}
-
-export function useAdmin() {
-  const context = useContext(AdminContext)
-  if (!context) throw new Error('useAdmin must be used within an AdminProvider')
-  return context
 }

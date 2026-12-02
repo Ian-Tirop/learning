@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sendFeedback } from '../data/inboxStore'
-import { useToast } from '../context/ToastContext'
+import { useToast } from '../hooks/useToast'
+import { FormError } from './FormError'
 import './SuggestEdit.css'
 
 export function SuggestEdit({ postSlug, postTitle }) {
@@ -51,11 +52,7 @@ export function SuggestEdit({ postSlug, postTitle }) {
           autoFocus
         />
       </label>
-      {error && (
-        <p className="comment-error" role="alert">
-          {error}
-        </p>
-      )}
+      <FormError>{error}</FormError>
       <div className="suggest-edit-actions">
         <button type="submit" className="btn btn-primary" disabled={saving}>
           {saving ? 'Sending…' : 'Send suggestion'}

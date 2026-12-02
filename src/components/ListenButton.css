@@ -63,3 +63,11 @@
     outline-offset: 2px;
   }
 }
+
+/* Comfortable tap target on touch screens without changing the
+   compact desktop look. */
+@media (pointer: coarse) {
+  .listen-btn {
+    min-height: 40px;
+  }
+}

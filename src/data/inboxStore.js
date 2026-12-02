@@ -9,3 +9,7 @@ export async function subscribe(email) {
 export async function sendFeedback(payload) {
   return api.post('/api/inbox/feedback', payload)
 }
+
+export async function sendContactMessage(payload) {
+  return api.post('/api/inbox/contact', payload)
+}

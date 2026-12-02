@@ -1,25 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { getMyPosts, getLikedPosts, getSavedPosts, getFollowing, toggleFollow } from '../../data/accountStore'
 import { getAllPosts } from '../../data/postStore'
 import { getRecommendedPosts } from '../../lib/postRanking'
 import { PostCover } from '../../components/PostCover'
-import { PasswordField } from '../../components/PasswordField'
-import { useAccount } from '../../context/AccountContext'
-import { useToast } from '../../context/ToastContext'
+import { StatValue } from '../../components/StatValue'
+import { ProfileTabs } from '../../components/ProfileTabs'
+import { useAccount } from '../../hooks/useAccount'
+import { useToast } from '../../hooks/useToast'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMetaRobots } from '../../hooks/useMetaRobots'
-import { useCountUp } from '../../hooks/useCountUp'
-import { useScrollEdges } from '../../hooks/useScrollEdges'
 import { formatDate } from '../../lib/formatDate'
 import { initials } from '../../lib/initials'
 import { getPostPath } from '../../lib/postUrl'
-import { isHttpUrl } from '../../lib/isHttpUrl'
-import { countries } from '../../data/countries'
+import { STATUS_LABEL } from '../../lib/postStatus'
+import { AccountSettings } from './AccountSettings'
 import '../write/Write.css'
 import './Account.css'
-
-const STATUS_LABEL = { draft: 'Draft', published: 'Published', pending: 'Pending review', rejected: 'Rejected', scheduled: 'Scheduled' }
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: 'grid-icon' },
@@ -29,11 +26,6 @@ const TABS = [
   { key: 'following', label: 'Following', icon: 'star-icon' },
   { key: 'settings', label: 'Settings', icon: 'user-icon' },
 ]
-
-function StatValue({ value }) {
-  const animated = useCountUp(value)
-  return <span className="stat-value">{animated}</span>
-}
 
 function ArticleRow({ post }) {
   return (
@@ -57,7 +49,7 @@ function ArticleRow({ post }) {
 function WriterRow({ writer, onUnfollow }) {
   return (
     <li className="write-row">
-      <Link to={`/reader/${writer.id}`}>
+      <Link to={`/reader/${writer.id}`} aria-label={`${writer.displayName}'s profile`}>
         <div className="profile-avatar profile-avatar-sm" aria-hidden="true">
           {initials(writer.displayName)}
         </div>
@@ -81,277 +73,6 @@ function WriterRow({ writer, onUnfollow }) {
   )
 }
 
-function ProfileDetailsForm({ account, updateProfile }) {
-  const [displayName, setDisplayName] = useState(account.displayName)
-  const [email, setEmail] = useState(account.email)
-  const [nickname, setNickname] = useState(account.nickname || '')
-  const [bio, setBio] = useState(account.bio || '')
-  const [website, setWebsite] = useState(account.website || '')
-  const [github, setGithub] = useState(account.socialLinks?.github || '')
-  const [x, setX] = useState(account.socialLinks?.x || '')
-  const [linkedin, setLinkedin] = useState(account.socialLinks?.linkedin || '')
-  const [country, setCountry] = useState(account.country || '')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
-
-  // Clears the "saved" confirmation as soon as anything changes again —
-  // every field's onChange routes through this instead of repeating
-  // `setSuccess(false)` inline at each call site.
-  const withReset = (setter) => (event) => {
-    setter(event.target.value)
-    setSuccess(false)
-  }
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    setError('')
-    setSuccess(false)
-
-    const links = { Website: website, GitHub: github, 'X / Twitter': x, LinkedIn: linkedin }
-    for (const [label, value] of Object.entries(links)) {
-      if (value && !isHttpUrl(value)) {
-        setError(`${label} must be a valid http:// or https:// link.`)
-        return
-      }
-    }
-
-    setSaving(true)
-    try {
-      await updateProfile({
-        displayName,
-        email,
-        nickname,
-        bio,
-        website,
-        socialLinks: { github, x, linkedin },
-        country,
-      })
-      setSuccess(true)
-    } catch (err) {
-      setError(err.message || 'Could not update your profile.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form className="write-form profile-form settings-card" onSubmit={handleSubmit}>
-      <h3 className="settings-card-title">Profile details</h3>
-      <p className="body-hint">Your name and email — shown to Ian when you submit a post.</p>
-      <div className="field-row">
-        <label className="field">
-          <span>Name</span>
-          <input type="text" value={displayName} onChange={withReset(setDisplayName)} />
-        </label>
-        <label className="field">
-          <span>Email</span>
-          <input type="email" value={email} onChange={withReset(setEmail)} />
-        </label>
-      </div>
-      <label className="field">
-        <span>Nickname (optional)</span>
-        <input
-          type="text"
-          value={nickname}
-          placeholder="Shown on your own profile only"
-          onChange={withReset(setNickname)}
-        />
-      </label>
-
-      <label className="field">
-        <span>Bio</span>
-        <textarea
-          value={bio}
-          onChange={withReset(setBio)}
-          placeholder="A couple of sentences about you — shown on your public profile"
-          maxLength={280}
-          rows={3}
-        />
-      </label>
-
-      <label className="field">
-        <span>Website (optional)</span>
-        <input
-          type="url"
-          value={website}
-          onChange={withReset(setWebsite)}
-          placeholder="https://your-site.com"
-        />
-      </label>
-
-      <div className="field-row field-row-3">
-        <label className="field">
-          <span>GitHub (optional)</span>
-          <input
-            type="url"
-            value={github}
-            onChange={withReset(setGithub)}
-            placeholder="https://github.com/you"
-          />
-        </label>
-        <label className="field">
-          <span>X / Twitter (optional)</span>
-          <input type="url" value={x} onChange={withReset(setX)} placeholder="https://x.com/you" />
-        </label>
-        <label className="field">
-          <span>LinkedIn (optional)</span>
-          <input
-            type="url"
-            value={linkedin}
-            onChange={withReset(setLinkedin)}
-            placeholder="https://linkedin.com/in/you"
-          />
-        </label>
-      </div>
-
-      <label className="field">
-        <span>Country/Region (optional)</span>
-        <select value={country} onChange={withReset(setCountry)}>
-          <option value="">Prefer not to say</option>
-          {countries.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {error && (
-        <p className="comment-error" role="alert">
-          {error}
-        </p>
-      )}
-      {success && <p className="form-success">Profile updated.</p>}
-      <div className="write-form-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          {saving ? 'Saving…' : 'Save profile'}
-        </button>
-      </div>
-    </form>
-  )
-}
-
-function AvatarUploadForm({ account, uploadAvatar }) {
-  const showToast = useToast()
-  const inputRef = useRef(null)
-  const [uploading, setUploading] = useState(false)
-
-  const handleFileChange = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setUploading(true)
-    try {
-      await uploadAvatar(file)
-      showToast('Profile picture updated.', { type: 'success' })
-    } catch (err) {
-      showToast(err.message || 'Could not upload that image.', { type: 'error' })
-    } finally {
-      setUploading(false)
-      if (inputRef.current) inputRef.current.value = ''
-    }
-  }
-
-  return (
-    <div className="settings-card">
-      <h3 className="settings-card-title">Profile picture</h3>
-      <p className="body-hint">PNG, JPEG, WebP, or GIF, up to 5MB.</p>
-      <div className="avatar-upload-row">
-        {account.avatarUrl ? (
-          <img src={account.avatarUrl} alt="" className="profile-avatar profile-avatar-sm profile-avatar-photo" />
-        ) : (
-          <div className="profile-avatar profile-avatar-sm" aria-hidden="true">
-            {initials(account.displayName)}
-          </div>
-        )}
-        <label className="btn btn-ghost">
-          {uploading ? 'Uploading…' : 'Upload photo'}
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            onChange={handleFileChange}
-            disabled={uploading}
-            hidden
-          />
-        </label>
-      </div>
-    </div>
-  )
-}
-
-function ChangePasswordForm({ changePassword }) {
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
-
-  const handleSubmit = async (event) => {
-    event.preventDefault()
-    setError('')
-    setSuccess(false)
-
-    if (newPassword !== confirmPassword) {
-      setError('New passwords do not match.')
-      return
-    }
-
-    setSaving(true)
-    try {
-      await changePassword({ currentPassword, newPassword })
-      setSuccess(true)
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-    } catch (err) {
-      setError(err.message || 'Could not change your password.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form className="write-form profile-form settings-card" onSubmit={handleSubmit}>
-      <h3 className="settings-card-title">Password</h3>
-      <p className="body-hint">Change your password.</p>
-      <PasswordField
-        label="Current password"
-        value={currentPassword}
-        onChange={(event) => setCurrentPassword(event.target.value)}
-        autoComplete="current-password"
-      />
-      <div className="field-row">
-        <PasswordField
-          label="New password"
-          value={newPassword}
-          onChange={(event) => setNewPassword(event.target.value)}
-          placeholder="At least 8 characters"
-          autoComplete="new-password"
-        />
-        <PasswordField
-          label="Confirm new password"
-          value={confirmPassword}
-          onChange={(event) => setConfirmPassword(event.target.value)}
-          autoComplete="new-password"
-        />
-      </div>
-      {error && (
-        <p className="comment-error" role="alert">
-          {error}
-        </p>
-      )}
-      {success && <p className="form-success">Password changed.</p>}
-      <div className="write-form-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          {saving ? 'Saving…' : 'Change password'}
-        </button>
-      </div>
-    </form>
-  )
-}
-
 export function Profile() {
   useDocumentTitle('Your profile — Ian Tirop')
   useMetaRobots()
@@ -368,8 +89,6 @@ export function Profile() {
   const [activeTab, setActiveTab] = useState(
     TABS.some((tab) => tab.key === searchParams.get('tab')) ? searchParams.get('tab') : 'overview',
   )
-  const tabsRef = useRef(null)
-  const { atStart: tabsAtStart, atEnd: tabsAtEnd } = useScrollEdges(tabsRef)
 
   const handleUnfollow = async (writerId) => {
     const writer = following.find((w) => w.id === writerId)
@@ -472,27 +191,7 @@ export function Profile() {
         </button>
       </div>
 
-      <div
-        className={`profile-tabs${tabsAtStart ? '' : ' fade-left'}${tabsAtEnd ? '' : ' fade-right'}`}
-        ref={tabsRef}
-        role="tablist"
-      >
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.key}
-            className={`profile-tab${activeTab === tab.key ? ' active' : ''}`}
-            onClick={() => setActiveTab(tab.key)}
-          >
-            <svg className="icon" role="presentation" aria-hidden="true">
-              <use href={`/icons.svg#${tab.icon}`}></use>
-            </svg>
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <ProfileTabs tabs={TABS} activeTab={activeTab} onChange={setActiveTab} />
 
       {activeTab === 'overview' && (
         <div className="profile-panel">
@@ -601,11 +300,12 @@ export function Profile() {
       {activeTab === 'settings' && (
         <div className="profile-panel">
           <h2 className="profile-section-title">Account settings</h2>
-          <div className="profile-settings-forms">
-            <AvatarUploadForm account={account} uploadAvatar={uploadAvatar} />
-            <ProfileDetailsForm account={account} updateProfile={updateProfile} />
-            <ChangePasswordForm changePassword={changePassword} />
-          </div>
+          <AccountSettings
+            account={account}
+            updateProfile={updateProfile}
+            changePassword={changePassword}
+            uploadAvatar={uploadAvatar}
+          />
         </div>
       )}
     </section>

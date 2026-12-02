@@ -3,9 +3,23 @@
 }
 
 .blog-intro {
-  margin-top: 10px;
+  max-width: 62ch;
+  margin: 12px auto 0;
   color: var(--text);
   font-size: 16px;
+  line-height: 1.6;
+  text-wrap: balance;
+
+  a {
+    color: var(--text-h);
+    text-decoration-color: var(--accent-border);
+    transition: color 0.2s var(--ease), text-decoration-color 0.2s var(--ease);
+
+    &:hover {
+      color: var(--accent);
+      text-decoration-color: currentColor;
+    }
+  }
 }
 
 .search-box {
@@ -139,14 +153,94 @@
   white-space: nowrap;
 }
 
+/* The newest post on an unfiltered list gets a full-width cover on top,
+   magazine-style, so the page opens on something visual instead of a
+   column of identical rows. */
+.post-row.post-row-featured {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--code-bg);
+
+  .post-cover-card {
+    grid-column: 1 / -1;
+    height: clamp(160px, 22vw, 240px);
+    border-radius: 0;
+
+    .post-cover-icon {
+      width: 56px;
+      height: 56px;
+    }
+  }
+
+  .post-row-main {
+    padding: 24px 0 24px 28px;
+
+    h2 {
+      font-size: clamp(22px, 18px + 1vw, 28px);
+      text-wrap: balance;
+    }
+
+    p {
+      font-size: 16px;
+    }
+  }
+
+  .post-row-meta {
+    padding: 24px 28px 24px 0;
+  }
+
+  &:hover .post-cover-card {
+    transform: scale(1.03);
+  }
+}
+
 @media (max-width: 640px) {
   .post-row {
     flex-direction: column;
+  }
+
+  .post-row.post-row-featured {
+    grid-template-columns: 1fr;
+
+    .post-row-main {
+      padding: 20px 20px 0;
+    }
+
+    .post-row-meta {
+      padding: 12px 20px 20px;
+    }
   }
 
   .post-row-meta {
     flex-direction: row;
     align-items: center;
     gap: 12px;
+  }
+}
+
+/* Comfortable tap target on touch screens without changing the
+   compact desktop look. */
+@media (pointer: coarse) {
+  .tag-btn {
+    min-height: 40px;
+  }
+}
+
+.post-list-meter {
+  margin: -8px auto 28px;
+}
+
+.post-read-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--success);
+
+  .icon {
+    width: 12px;
+    height: 12px;
   }
 }

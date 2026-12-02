@@ -1,9 +1,10 @@
-// Consolidates signup/login/logout/session/my-posts into one function file
-// — Vercel's Hobby plan caps a deployment at 12 Serverless Functions, and
-// five separate tiny endpoints here was what pushed the project over that
-// limit. A dynamic [action].js keeps the exact same URL paths
-// (/api/accounts/signup, /login, /logout, /session, /my-posts) so no
-// frontend change was needed — only the routing underneath changed.
+// Consolidates every reader-account action (signup/login/session, profile,
+// follows, uploads, password reset — see the dispatch table at the bottom)
+// into one function file — Vercel's Hobby plan caps a deployment at 12
+// Serverless Functions, and separate tiny endpoints here was what pushed
+// the project over that limit. A dynamic [action].js keeps each action at
+// its own URL path (/api/accounts/signup, /login, /logout, ...) so the
+// frontend only ever calls a path, never a file.
 import crypto from 'node:crypto'
 import {
   createAccount,
@@ -13,7 +14,6 @@ import {
   getAccountByIdForAuth,
   updateAccountProfile,
   updateAccountPassword,
-  setPasswordResetToken,
   getAccountByResetToken,
   getPostsForAccount,
   getLikedPostsForAccount,
@@ -31,33 +31,22 @@ import {
   buildReaderSessionCookie,
   buildClearReaderCookie,
   getReaderAccountId,
+  requireReader,
   isAdminRequest,
 } from '../_lib/auth.js'
-import { sendPasswordResetEmail, getSiteUrl } from '../_lib/email.js'
+import { sendPasswordReset } from '../_lib/email.js'
 import { uploadImageFromDataUrl } from '../_lib/upload.js'
-import { withErrorHandling } from '../_lib/http.js'
-
-// Rejects anything but http(s) — an <input type="url"> only checks the URL
-// grammar, not the scheme, so `javascript:...` passes client-side
-// validation. These links get rendered as a real <a href> on a public
-// profile page for any visitor to click, so this is the actual security
-// boundary, not just a UX nicety.
-function isHttpUrl(value) {
-  try {
-    const { protocol } = new URL(value)
-    return protocol === 'http:' || protocol === 'https:'
-  } catch {
-    return false
-  }
-}
+import { withErrorHandling, trimmedString } from '../_lib/http.js'
+import { isHttpUrl } from '../../src/lib/isHttpUrl.js'
+import { beginGoogleLogin, clearStateCookie, completeGoogleLogin, isGoogleConfigured } from '../_lib/google.js'
 
 const SOCIAL_LABELS = { github: 'GitHub', x: 'X', linkedin: 'LinkedIn' }
 
 async function handleSignup(req, res) {
   const body = req.body || {}
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  const email = trimmedString(body.email).toLowerCase()
   const password = typeof body.password === 'string' ? body.password : ''
-  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : ''
+  const displayName = trimmedString(body.displayName)
 
   if (!displayName) {
     res.status(400).json({ error: 'Your name is required.' })
@@ -90,7 +79,7 @@ async function handleSignup(req, res) {
 
 async function handleLogin(req, res) {
   const body = req.body || {}
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  const email = trimmedString(body.email).toLowerCase()
   const password = typeof body.password === 'string' ? body.password : ''
 
   const row = await getAccountByEmailForLogin(email)
@@ -121,41 +110,29 @@ async function handleSession(req, res) {
 }
 
 async function handleMyPosts(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to see your submissions.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to see your submissions.')
+  if (!accountId) return
   const posts = await getPostsForAccount(accountId)
   res.status(200).json({ posts })
 }
 
 async function handleLikedPosts(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to see your liked articles.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to see your liked articles.')
+  if (!accountId) return
   const posts = await getLikedPostsForAccount(accountId)
   res.status(200).json({ posts })
 }
 
 async function handleSavedPosts(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to see your saved articles.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to see your saved articles.')
+  if (!accountId) return
   const posts = await getSavedPostsForAccount(accountId)
   res.status(200).json({ posts })
 }
 
 async function handleFollowToggle(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to follow a writer.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to follow a writer.')
+  if (!accountId) return
 
   const writerId = typeof req.body?.writerId === 'string' ? req.body.writerId : ''
   if (!writerId) {
@@ -172,11 +149,8 @@ async function handleFollowToggle(req, res) {
 }
 
 async function handleFollowing(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to see who you follow.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to see who you follow.')
+  if (!accountId) return
   const accounts = await getFollowedAccounts(accountId)
   res.status(200).json({ accounts })
 }
@@ -202,23 +176,20 @@ async function handlePublicProfile(req, res) {
 }
 
 async function handleUpdateProfile(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to update your profile.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to update your profile.')
+  if (!accountId) return
 
   const body = req.body || {}
-  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : ''
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-  const nickname = typeof body.nickname === 'string' ? body.nickname.trim() : ''
-  const bio = typeof body.bio === 'string' ? body.bio.trim() : ''
-  const website = typeof body.website === 'string' ? body.website.trim() : ''
-  const country = typeof body.country === 'string' ? body.country.trim() : ''
+  const displayName = trimmedString(body.displayName)
+  const email = trimmedString(body.email).toLowerCase()
+  const nickname = trimmedString(body.nickname)
+  const bio = trimmedString(body.bio)
+  const website = trimmedString(body.website)
+  const country = trimmedString(body.country)
   const socialLinks = {}
-  for (const platform of ['github', 'x', 'linkedin']) {
-    const value = body.socialLinks?.[platform]
-    if (typeof value === 'string' && value.trim()) socialLinks[platform] = value.trim()
+  for (const platform of Object.keys(SOCIAL_LABELS)) {
+    const value = trimmedString(body.socialLinks?.[platform])
+    if (value) socialLinks[platform] = value
   }
 
   if (!displayName) {
@@ -229,6 +200,11 @@ async function handleUpdateProfile(req, res) {
     res.status(400).json({ error: 'A valid email is required.' })
     return
   }
+  // Rejects anything but http(s) — an <input type="url"> only checks the
+  // URL grammar, not the scheme, so `javascript:...` passes client-side
+  // validation. These links get rendered as a real <a href> on a public
+  // profile page for any visitor to click, so this is the actual security
+  // boundary; the client's identical check is just a UX nicety.
   if (website && !isHttpUrl(website)) {
     res.status(400).json({ error: 'Website must be a valid http:// or https:// link.' })
     return
@@ -259,11 +235,8 @@ async function handleUpdateProfile(req, res) {
 }
 
 async function handleUploadAvatar(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to upload an avatar.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to upload an avatar.')
+  if (!accountId) return
   const url = await uploadImageFromDataUrl(req.body?.image, `avatars/${accountId}`)
   const account = await updateAccountAvatar(accountId, url)
   res.status(200).json({ account })
@@ -286,11 +259,8 @@ async function handleUploadImage(req, res) {
 }
 
 async function handleChangePassword(req, res) {
-  const accountId = getReaderAccountId(req)
-  if (!accountId) {
-    res.status(401).json({ error: 'Sign in to change your password.' })
-    return
-  }
+  const accountId = requireReader(req, res, 'Sign in to change your password.')
+  if (!accountId) return
 
   const body = req.body || {}
   const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : ''
@@ -311,23 +281,14 @@ async function handleChangePassword(req, res) {
   res.status(200).json({ ok: true })
 }
 
-const RESET_TOKEN_TTL_MS = 30 * 60 * 1000 // 30 minutes
-
 async function handleForgotPassword(req, res) {
   const body = req.body || {}
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  const email = trimmedString(body.email).toLowerCase()
 
   // Always respond the same way whether or not the email exists — avoids
   // leaking which addresses have an account here.
-  if (email) {
-    const row = await getAccountByEmailForLogin(email)
-    if (row) {
-      const token = crypto.randomUUID()
-      const expires = new Date(Date.now() + RESET_TOKEN_TTL_MS)
-      await setPasswordResetToken(email, token, expires)
-      const resetUrl = `${getSiteUrl()}/account/reset-password?email=${encodeURIComponent(email)}&token=${token}`
-      await sendPasswordResetEmail(email, resetUrl)
-    }
+  if (email && (await getAccountByEmailForLogin(email))) {
+    await sendPasswordReset(email)
   }
 
   res.status(200).json({ ok: true })
@@ -335,7 +296,7 @@ async function handleForgotPassword(req, res) {
 
 async function handleResetPassword(req, res) {
   const body = req.body || {}
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+  const email = trimmedString(body.email).toLowerCase()
   const token = typeof body.token === 'string' ? body.token : ''
   const newPassword = typeof body.newPassword === 'string' ? body.newPassword : ''
 
@@ -354,8 +315,66 @@ async function handleResetPassword(req, res) {
   res.status(200).json({ ok: true })
 }
 
+function redirect(res, location) {
+  res.statusCode = 302
+  res.setHeader('Location', location)
+  res.end()
+}
+
+// Which sign-in options the login/signup pages should offer.
+function handleProviders(req, res) {
+  res.status(200).json({ google: isGoogleConfigured() })
+}
+
+function handleGoogleStart(req, res) {
+  if (!isGoogleConfigured()) {
+    redirect(res, '/account/login?error=google_unavailable')
+    return
+  }
+  const { url, cookie } = beginGoogleLogin(req, req.query?.returnTo)
+  res.setHeader('Set-Cookie', cookie)
+  redirect(res, url)
+}
+
+// Google sends the browser back here. A verified Google email signs into
+// the existing account with that email (Google has proven the person owns
+// the inbox — the same proof a password reset relies on), or creates one.
+// New Google-only accounts get an unguessable random password; they can
+// set a real one later through "Forgot password" if they want both.
+async function handleGoogleCallback(req, res) {
+  let profile
+  try {
+    profile = await completeGoogleLogin(req)
+  } catch (error) {
+    console.error('Google sign-in failed:', error.message)
+    res.setHeader('Set-Cookie', clearStateCookie(req))
+    redirect(res, '/account/login?error=google')
+    return
+  }
+
+  let row = await getAccountByEmailForLogin(profile.email)
+  if (!row) {
+    row = await createAccount({
+      id: crypto.randomUUID(),
+      email: profile.email,
+      passwordHash: hashPassword(crypto.randomBytes(32).toString('hex')),
+      displayName: profile.name,
+    })
+  }
+
+  res.setHeader('Set-Cookie', [
+    clearStateCookie(req),
+    buildReaderSessionCookie(createReaderSessionToken(row.id), req),
+  ])
+  redirect(res, profile.returnTo)
+}
+
 async function handler(req, res) {
   const action = req.query?.action
+
+  if (action === 'providers' && req.method === 'GET') return handleProviders(req, res)
+  if (action === 'google-start' && req.method === 'GET') return handleGoogleStart(req, res)
+  if (action === 'google-callback' && req.method === 'GET') return handleGoogleCallback(req, res)
 
   if (action === 'signup' && req.method === 'POST') return handleSignup(req, res)
   if (action === 'login' && req.method === 'POST') return handleLogin(req, res)

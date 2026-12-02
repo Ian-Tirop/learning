@@ -4,22 +4,26 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/generate-feeds.js",
+    "predev": "node --env-file-if-exists=.env scripts/generate-feeds.js",
     "dev": "vite",
     "prebuild": "node scripts/generate-feeds.js",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "migrate": "node --env-file=.env scripts/migrate.js"
+    "migrate": "node --env-file=.env scripts/migrate.js",
+    "admin:reset-password": "node --env-file=.env scripts/admin-reset-password.js",
+    "email:test": "node --env-file=.env scripts/send-test-email.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@vercel/blob": "^2.8.0",
     "highlight.js": "^11.12.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router-dom": "^7.18.2"
+    "react-router-dom": "^7.18.2",
+    "satori": "^0.64.3"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",

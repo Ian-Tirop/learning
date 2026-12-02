@@ -685,15 +685,3 @@ document.documentElement.setAttribute('data-theme', theme)`,
     ],
   },
 ]
-
-export function getPostBySlug(slug) {
-  return posts.find((post) => post.slug === slug)
-}
-
-export function getAdjacentPosts(slug) {
-  const index = posts.findIndex((post) => post.slug === slug)
-  return {
-    prev: index >= 0 ? posts[index + 1] : undefined,
-    next: index > 0 ? posts[index - 1] : undefined,
-  }
-}

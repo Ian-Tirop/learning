@@ -1,20 +1,9 @@
-import {
-  getPublishedPosts,
-  getAllPostsForAdmin,
-  createPost,
-  getAccountById,
-  getAllSubscriberEmails,
-  markNewsletterSent,
-} from '../_lib/db.js'
+import { getPublishedPosts, getAllPostsForAdmin, createPost, getAccountById, stripPrivatePostFields } from '../_lib/db.js'
 import { isAdminRequest, getReaderAccountId } from '../_lib/auth.js'
-import { sendPublishNotification } from '../_lib/email.js'
-import { withErrorHandling } from '../_lib/http.js'
+import { sendNewsletterForPost } from '../_lib/email.js'
+import { withErrorHandling, trimmedString } from '../_lib/http.js'
 import { slugify } from '../../src/lib/slugify.js'
 import { estimateReadingTime } from '../../src/lib/estimateReadingTime.js'
-
-function makeToken() {
-  return crypto.randomUUID()
-}
 
 async function handler(req, res) {
   if (req.method === 'GET') {
@@ -23,18 +12,9 @@ async function handler(req, res) {
     const visitorId = req.query?.visitorId || null
     const posts =
       wantsAll && admin ? await getAllPostsForAdmin(visitorId) : await getPublishedPosts(visitorId)
-    // submittedByEmail, authorAccountId, and newsletterSent are only ever
-    // meant for Ian's eyes (review queue / internal bookkeeping) — strip
-    // them from anything a public/non-admin request sees. This is also
-    // the site's public-facing post API, so keep it to fields an outside
-    // reader/tool actually needs.
-    if (!admin) {
-      posts.forEach((post) => {
-        delete post.submittedByEmail
-        delete post.authorAccountId
-        delete post.newsletterSent
-      })
-    }
+    // This is also the site's public-facing post API, so keep it to
+    // fields an outside reader/tool actually needs.
+    if (!admin) posts.forEach(stripPrivatePostFields)
     res.status(200).json({ posts })
     return
   }
@@ -43,8 +23,8 @@ async function handler(req, res) {
     const admin = isAdminRequest(req)
     const body = req.body || {}
 
-    const title = typeof body.title === 'string' ? body.title.trim() : ''
-    const excerpt = typeof body.excerpt === 'string' ? body.excerpt.trim() : ''
+    const title = trimmedString(body.title)
+    const excerpt = trimmedString(body.excerpt)
     const content = Array.isArray(body.content) ? body.content : null
 
     if (!title || !excerpt || !content || content.length === 0) {
@@ -100,8 +80,8 @@ async function handler(req, res) {
         submittedByEmail = account.email
         post.authorAccountId = account.id
       } else {
-        submittedByName = typeof body.submittedByName === 'string' ? body.submittedByName.trim() : ''
-        submittedByEmail = typeof body.submittedByEmail === 'string' ? body.submittedByEmail.trim() : ''
+        submittedByName = trimmedString(body.submittedByName)
+        submittedByEmail = trimmedString(body.submittedByEmail)
         if (!submittedByName) {
           res.status(400).json({ error: 'Your name is required to submit a post for review.' })
           return
@@ -110,16 +90,14 @@ async function handler(req, res) {
       post.status = 'pending'
       post.submittedByName = submittedByName
       post.submittedByEmail = submittedByEmail
-      post.editToken = makeToken()
+      post.editToken = crypto.randomUUID()
     }
 
     try {
       const created = await createPost(post)
 
       if (created.status === 'published' && !created.newsletterSent) {
-        const emails = await getAllSubscriberEmails()
-        const { sent } = await sendPublishNotification(created, emails)
-        if (sent) await markNewsletterSent(created.slug)
+        await sendNewsletterForPost(created)
       }
 
       res.status(201).json({

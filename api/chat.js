@@ -40,6 +40,14 @@ Guidelines:
 }
 
 export default async function handler(req, res) {
+  // GET is the availability check the widget makes on load (it hides
+  // itself when there's no key) — folded in here rather than a separate
+  // chat-status function to stay inside Vercel Hobby's function limit.
+  if (req.method === 'GET') {
+    res.status(200).json({ available: Boolean(process.env.ANTHROPIC_API_KEY) })
+    return
+  }
+
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' })
     return

@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom'
-import { useAdmin } from '../../context/AdminContext'
+import { useAdmin } from '../../hooks/useAdmin'
 import { SecurityPanel } from './SecurityPanel'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMetaRobots } from '../../hooks/useMetaRobots'

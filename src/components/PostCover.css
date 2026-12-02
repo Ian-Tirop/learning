@@ -139,3 +139,25 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* Illustrated covers: the SVG paints its own paper, so drop the gradient
+   patterns and the bottom scrim and lay a shared print grain on top. */
+.post-cover-illo {
+  &::before {
+    content: none;
+  }
+
+  &::after {
+    z-index: 1;
+    pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.6 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.14;
+    mix-blend-mode: multiply;
+  }
+}
+
+:root[data-theme='dark'] .post-cover-illo::after {
+  filter: invert(1);
+  mix-blend-mode: screen;
+  opacity: 0.12;
+}

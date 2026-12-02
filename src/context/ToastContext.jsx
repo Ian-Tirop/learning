@@ -1,6 +1,5 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react'
-
-const ToastContext = createContext(null)
+import { useCallback, useRef, useState } from 'react'
+import { ToastContext } from '../hooks/useToast'
 
 let nextId = 0
 
@@ -38,10 +37,4 @@ export function ToastProvider({ children }) {
       </div>
     </ToastContext.Provider>
   )
-}
-
-export function useToast() {
-  const context = useContext(ToastContext)
-  if (!context) throw new Error('useToast must be used within a ToastProvider')
-  return context.showToast
 }

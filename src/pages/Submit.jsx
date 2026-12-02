@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
-import { createPost, getPostBySlug, updatePost } from '../data/postStore'
-import { uploadPostImage } from '../data/accountStore'
+import { createPost, updatePost } from '../data/postStore'
 import { coverPresets, findMatchingPreset } from '../data/coverPresets'
-import { PostCover } from '../components/PostCover'
-import { parsePostBody, serializePostBody } from '../lib/postBody'
-import { estimateReadingTime } from '../lib/estimateReadingTime'
+import { parsePostBody, parseTagsInput, serializePostBody } from '../lib/postBody'
 import { getMySubmissions, addMySubmission, removeMySubmission } from '../lib/mySubmissions'
-import { useAccount } from '../context/AccountContext'
-import { useAdmin } from '../context/AdminContext'
+import { useAccount } from '../hooks/useAccount'
+import { useAdmin } from '../hooks/useAdmin'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaRobots } from '../hooks/useMetaRobots'
+import { useExistingPost } from '../hooks/useExistingPost'
+import { useReadingTimeInput } from '../hooks/useReadingTimeInput'
+import { BODY_PLACEHOLDER, CoverPicker, InsertImageButton, ReadingTimeField } from './write/EditorFields'
 import './write/Write.css'
 import './Submit.css'
 
@@ -29,27 +29,7 @@ export function Submit() {
   useDocumentTitle(isEdit ? 'Edit your submission — Ian Tirop' : 'Write for the blog — Ian Tirop')
   useMetaRobots()
 
-  const [existing, setExisting] = useState(null)
-  const [loadingExisting, setLoadingExisting] = useState(isEdit)
-  const [loadError, setLoadError] = useState('')
-
-  useEffect(() => {
-    if (!isEdit) return
-    let cancelled = false
-    getPostBySlug(slug, { token })
-      .then((post) => {
-        if (!cancelled) setExisting(post)
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError("Couldn't find that submission — check the link you used.")
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingExisting(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [slug, token, isEdit])
+  const { post: existing, loading: loadingExisting, failed: loadFailed } = useExistingPost(slug, token)
 
   // A signed-in account can edit any of its own posts, any time — an
   // anonymous edit token only works while the post is still pending.
@@ -67,11 +47,8 @@ export function Submit() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState(null)
-  const [uploadingBodyImage, setUploadingBodyImage] = useState(false)
-  const [uploadingCover, setUploadingCover] = useState(false)
   const [cover, setCover] = useState(() => randomCover())
-  const [readingTimeValue, setReadingTimeValue] = useState('1')
-  const [readingTimeTouched, setReadingTimeTouched] = useState(false)
+  const readingTime = useReadingTimeInput()
   const bodyTextareaRef = useRef(null)
 
   useEffect(() => {
@@ -82,48 +59,24 @@ export function Submit() {
     setBodyText(serializePostBody(existing.content))
     setLinkHref(existing.link?.href || '')
     setCover(existing.cover?.type === 'image' ? existing.cover : findMatchingPreset(existing.cover))
-    setReadingTimeValue(String(existing.readingTime))
-    setReadingTimeTouched(true)
+    readingTime.change(String(existing.readingTime))
+    // Runs once per loaded post, only to seed the form — readingTime is a
+    // fresh object every render, so depending on it would re-seed (and
+    // clobber the writer's edits) on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing])
 
   const [submissions, setSubmissions] = useState(getMySubmissions)
 
-  const handleCloseSubmission = (slug) => {
-    removeMySubmission(slug)
+  const handleCloseSubmission = (submissionSlug) => {
+    removeMySubmission(submissionSlug)
     setSubmissions(getMySubmissions())
   }
 
-  const handleBodyImageUpload = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setUploadingBodyImage(true)
-    setError('')
-    try {
-      const url = await uploadPostImage(file)
-      const textarea = bodyTextareaRef.current
-      const insertion = `![](${url})`
-      if (textarea) {
-        const start = textarea.selectionStart ?? bodyText.length
-        const end = textarea.selectionEnd ?? bodyText.length
-        const before = bodyText.slice(0, start)
-        const after = bodyText.slice(end)
-        const needsLeadingBreak = before && !before.endsWith('\n\n')
-        const needsTrailingBreak = after && !after.startsWith('\n\n')
-        setBodyText(`${before}${needsLeadingBreak ? '\n\n' : ''}${insertion}${needsTrailingBreak ? '\n\n' : ''}${after}`)
-      } else {
-        setBodyText((current) => `${current}${current ? '\n\n' : ''}${insertion}`)
-      }
-    } catch (err) {
-      setError(err.message || 'Could not upload that image.')
-    } finally {
-      setUploadingBodyImage(false)
-      event.target.value = ''
-    }
-  }
+  const parsedContent = parsePostBody(bodyText)
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    const parsedContent = parsePostBody(bodyText)
 
     if (!isEdit && !account && !name.trim()) {
       setError('Your name is required so Ian knows who to credit.')
@@ -137,15 +90,14 @@ export function Submit() {
     setSaving(true)
     setError('')
 
-    const tags = tagsInput.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
     const payload = {
       title: title.trim(),
       excerpt: excerpt.trim(),
       content: parsedContent,
-      tags,
+      tags: parseTagsInput(tagsInput),
       cover,
       date: new Date().toISOString().slice(0, 10),
-      readingTime: effectiveReadingTime,
+      readingTime: readingTime.resolve(parsedContent),
       link: linkHref.trim() ? { href: linkHref.trim(), label: 'Read more' } : null,
     }
 
@@ -192,10 +144,10 @@ export function Submit() {
     )
   }
 
-  if (isEdit && loadError) {
+  if (isEdit && loadFailed) {
     return (
       <section className="container write-page">
-        <p className="comment-error write-error">{loadError}</p>
+        <p className="comment-error write-error">Couldn&apos;t find that submission — check the link you used.</p>
         <Link to="/submit" className="btn btn-ghost">
           Write a new post instead
         </Link>
@@ -253,32 +205,6 @@ export function Submit() {
         )}
       </section>
     )
-  }
-
-  const parsedContent = parsePostBody(bodyText)
-  const effectiveReadingTime = readingTimeTouched
-    ? Math.max(1, Number(readingTimeValue) || 1)
-    : estimateReadingTime(parsedContent)
-
-  const handleReadingTimeChange = (value) => {
-    setReadingTimeTouched(true)
-    setReadingTimeValue(value)
-  }
-
-  const handleCoverUpload = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setUploadingCover(true)
-    setError('')
-    try {
-      const url = await uploadPostImage(file)
-      setCover({ type: 'image', url })
-    } catch (err) {
-      setError(err.message || 'Could not upload that image.')
-    } finally {
-      setUploadingCover(false)
-      event.target.value = ''
-    }
   }
 
   return (
@@ -365,103 +291,36 @@ export function Submit() {
           />
         </label>
 
-        <div className="field">
-          <span>Cover</span>
-          <div className="cover-picker">
-            {cover.type === 'image' && (
-              <button type="button" className="cover-pick selected" aria-pressed="true" aria-label="Uploaded cover image">
-                <PostCover cover={cover} size="thumb" />
-              </button>
-            )}
-            {coverPresets.map((preset, index) => {
-              const isSelected =
-                cover.type !== 'image' &&
-                preset.icon === cover.icon &&
-                preset.from === cover.from &&
-                preset.to === cover.to &&
-                preset.angle === cover.angle
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  className={`cover-pick${isSelected ? ' selected' : ''}`}
-                  onClick={() => setCover(preset)}
-                  aria-pressed={isSelected}
-                  aria-label={`Use ${preset.icon.replace('-icon', '')} cover`}
-                >
-                  <PostCover cover={preset} size="thumb" />
-                </button>
-              )
-            })}
-            <label className="cover-pick cover-upload-pick">
-              {uploadingCover ? <span className="loading-note">Uploading…</span> : <span>Upload your own</span>}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={handleCoverUpload}
-                disabled={uploadingCover}
-                hidden
-              />
-            </label>
-          </div>
-        </div>
+        <CoverPicker cover={cover} onChange={setCover} onError={setError} />
 
-        <label className="field">
+        {/* A div, not a <label>: it already contains the Insert image
+            <label>, and labels can't nest. */}
+        <div className="field">
           <span>Body</span>
           <div className="body-tabs">
-            <label className="btn btn-ghost insert-image-btn">
-              {uploadingBodyImage ? 'Uploading…' : 'Insert image'}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={handleBodyImageUpload}
-                disabled={uploadingBodyImage}
-                hidden
-              />
-            </label>
+            <InsertImageButton
+              bodyText={bodyText}
+              textareaRef={bodyTextareaRef}
+              onChange={setBodyText}
+              onError={setError}
+            />
           </div>
           <textarea
             ref={bodyTextareaRef}
             className="body-editor"
+            aria-label="Body"
             value={bodyText}
             onChange={(event) => setBodyText(event.target.value)}
             rows={14}
-            placeholder={
-              'Write in plain paragraphs, separated by a blank line.\n\n' +
-              '### Use this for a subheading\n\n' +
-              '> Use this for a pulled quote\n\n' +
-              '```\nUse triple backtick fences for code\n```'
-            }
+            placeholder={BODY_PLACEHOLDER}
           />
           <p className="body-hint">
             Blank line = new paragraph · <code>### heading</code> · <code>&gt; quote</code> ·{' '}
             <code>```code```</code>
           </p>
-        </label>
+        </div>
 
-        <label className="field reading-time-field">
-          <span>Reading time (minutes)</span>
-          <div className="reading-time-row">
-            <input
-              type="number"
-              min="1"
-              value={readingTimeValue}
-              onChange={(event) => handleReadingTimeChange(event.target.value)}
-            />
-            {readingTimeTouched && (
-              <button
-                type="button"
-                className="comment-action-btn"
-                onClick={() => {
-                  setReadingTimeTouched(false)
-                  setReadingTimeValue(String(estimateReadingTime(parsedContent)))
-                }}
-              >
-                Use auto-estimate
-              </button>
-            )}
-          </div>
-        </label>
+        <ReadingTimeField readingTime={readingTime} content={parsedContent} />
 
         <div className="write-form-actions">
           <button type="submit" className="btn btn-primary" disabled={saving}>

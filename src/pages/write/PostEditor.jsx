@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { createPost, getPostBySlug, updatePost } from '../../data/postStore'
-import { uploadPostImage } from '../../data/accountStore'
+import { createPost, updatePost } from '../../data/postStore'
 import { coverPresets, findMatchingPreset } from '../../data/coverPresets'
 import { PostCover } from '../../components/PostCover'
 import { ContentBlocks } from '../../components/ContentBlocks'
-import { parsePostBody, serializePostBody } from '../../lib/postBody'
+import { parsePostBody, parseTagsInput, serializePostBody } from '../../lib/postBody'
 import { slugify } from '../../lib/slugify'
-import { estimateReadingTime } from '../../lib/estimateReadingTime'
 import { formatDate } from '../../lib/formatDate'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMetaRobots } from '../../hooks/useMetaRobots'
-import { useAdmin } from '../../context/AdminContext'
-import { useToast } from '../../context/ToastContext'
+import { useExistingPost } from '../../hooks/useExistingPost'
+import { useReadingTimeInput } from '../../hooks/useReadingTimeInput'
+import { BODY_PLACEHOLDER, CoverPicker, InsertImageButton, ReadingTimeField } from './EditorFields'
+import { useAdmin } from '../../hooks/useAdmin'
+import { useToast } from '../../hooks/useToast'
 import './Write.css'
 
 function today() {
@@ -47,27 +48,7 @@ const STATUS_TOAST = {
 function PostEditorForm({ slug, isNew }) {
   const navigate = useNavigate()
   const showToast = useToast()
-  const [existing, setExisting] = useState(null)
-  const [loadingExisting, setLoadingExisting] = useState(!isNew)
-  const [loadError, setLoadError] = useState(false)
-
-  useEffect(() => {
-    if (isNew) return
-    let cancelled = false
-    getPostBySlug(slug)
-      .then((post) => {
-        if (!cancelled) setExisting(post)
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError(true)
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingExisting(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [slug, isNew])
+  const { post: existing, loading: loadingExisting, failed: loadError } = useExistingPost(isNew ? undefined : slug)
 
   const [title, setTitle] = useState('')
   const [slugValue, setSlugValue] = useState('')
@@ -76,8 +57,7 @@ function PostEditorForm({ slug, isNew }) {
   const [excerpt, setExcerpt] = useState('')
   const [date, setDate] = useState(today())
   const [bodyText, setBodyText] = useState('')
-  const [readingTimeValue, setReadingTimeValue] = useState('1')
-  const [readingTimeTouched, setReadingTimeTouched] = useState(false)
+  const readingTime = useReadingTimeInput()
   const [cover, setCover] = useState(coverPresets[0])
   const [linkLabel, setLinkLabel] = useState('')
   const [linkHref, setLinkHref] = useState('')
@@ -87,8 +67,6 @@ function PostEditorForm({ slug, isNew }) {
   const [scheduledAt, setScheduledAt] = useState('')
   const [seriesName, setSeriesName] = useState('')
   const [seriesOrder, setSeriesOrder] = useState('')
-  const [uploadingCover, setUploadingCover] = useState(false)
-  const [uploadingBodyImage, setUploadingBodyImage] = useState(false)
   const bodyTextareaRef = useRef(null)
 
   useEffect(() => {
@@ -99,14 +77,17 @@ function PostEditorForm({ slug, isNew }) {
     setExcerpt(existing.excerpt)
     setDate(existing.date)
     setBodyText(serializePostBody(existing.content))
-    setReadingTimeValue(String(existing.readingTime))
-    setReadingTimeTouched(true)
+    readingTime.change(String(existing.readingTime))
     setCover(existing.cover?.type === 'image' ? existing.cover : findMatchingPreset(existing.cover))
     setLinkLabel(existing.link?.label || '')
     setLinkHref(existing.link?.href || '')
     setScheduledAt(toDatetimeLocalValue(existing.scheduledAt))
     setSeriesName(existing.seriesName || '')
     setSeriesOrder(existing.seriesOrder != null ? String(existing.seriesOrder) : '')
+    // Runs once per loaded post, only to seed the form — readingTime is a
+    // fresh object every render, so depending on it would re-seed (and
+    // clobber the writer's edits) on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing])
 
   useDocumentTitle(isNew ? 'New post — Ian Tirop' : 'Edit — Ian Tirop')
@@ -124,13 +105,8 @@ function PostEditorForm({ slug, isNew }) {
   }
 
   const parsedContent = parsePostBody(bodyText)
-  const effectiveReadingTime = readingTimeTouched
-    ? Math.max(1, Number(readingTimeValue) || 1)
-    : estimateReadingTime(parsedContent)
-  const tags = tagsInput
-    .split(',')
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean)
+  const effectiveReadingTime = readingTime.resolve(parsedContent)
+  const tags = parseTagsInput(tagsInput)
 
   const handleTitleChange = (value) => {
     setTitle(value)
@@ -140,56 +116,6 @@ function PostEditorForm({ slug, isNew }) {
   const handleSlugChange = (value) => {
     setSlugManuallyEdited(true)
     setSlugValue(slugify(value))
-  }
-
-  const handleReadingTimeChange = (value) => {
-    setReadingTimeTouched(true)
-    setReadingTimeValue(value)
-  }
-
-  const handleCoverUpload = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setUploadingCover(true)
-    setError('')
-    try {
-      const url = await uploadPostImage(file)
-      setCover({ type: 'image', url })
-    } catch (err) {
-      setError(err.message || 'Could not upload that image.')
-    } finally {
-      setUploadingCover(false)
-      event.target.value = ''
-    }
-  }
-
-  const handleBodyImageUpload = async (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setUploadingBodyImage(true)
-    setError('')
-    try {
-      const url = await uploadPostImage(file)
-      const textarea = bodyTextareaRef.current
-      const insertion = `![](${url})`
-      if (textarea) {
-        const start = textarea.selectionStart ?? bodyText.length
-        const end = textarea.selectionEnd ?? bodyText.length
-        const before = bodyText.slice(0, start)
-        const after = bodyText.slice(end)
-        const needsLeadingBreak = before && !before.endsWith('\n\n')
-        const needsTrailingBreak = after && !after.startsWith('\n\n')
-        const next = `${before}${needsLeadingBreak ? '\n\n' : ''}${insertion}${needsTrailingBreak ? '\n\n' : ''}${after}`
-        setBodyText(next)
-      } else {
-        setBodyText((current) => `${current}${current ? '\n\n' : ''}${insertion}`)
-      }
-    } catch (err) {
-      setError(err.message || 'Could not upload that image.')
-    } finally {
-      setUploadingBodyImage(false)
-      event.target.value = ''
-    }
   }
 
   const buildData = (status) => ({
@@ -363,50 +289,7 @@ function PostEditorForm({ slug, isNew }) {
           </label>
         </div>
 
-        <div className="field">
-          <span>Cover</span>
-          <div className="cover-picker">
-            {cover.type === 'image' && (
-              <button type="button" className="cover-pick selected" aria-pressed="true" aria-label="Uploaded cover image">
-                <PostCover cover={cover} size="thumb" />
-              </button>
-            )}
-            {coverPresets.map((preset, index) => {
-              const isSelected =
-                cover.type !== 'image' &&
-                preset.icon === cover.icon &&
-                preset.from === cover.from &&
-                preset.to === cover.to &&
-                preset.angle === cover.angle
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  className={`cover-pick${isSelected ? ' selected' : ''}`}
-                  onClick={() => setCover(preset)}
-                  aria-pressed={isSelected}
-                  aria-label={`Use ${preset.icon.replace('-icon', '')} cover`}
-                >
-                  <PostCover cover={preset} size="thumb" />
-                </button>
-              )
-            })}
-            <label className="cover-pick cover-upload-pick">
-              {uploadingCover ? (
-                <span className="loading-note">Uploading…</span>
-              ) : (
-                <span>Upload your own</span>
-              )}
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={handleCoverUpload}
-                disabled={uploadingCover}
-                hidden
-              />
-            </label>
-          </div>
-        </div>
+        <CoverPicker cover={cover} onChange={setCover} onError={setError} />
 
         <div className="field">
           <div className="body-tabs">
@@ -425,16 +308,12 @@ function PostEditorForm({ slug, isNew }) {
               Preview
             </button>
             {mode === 'write' && (
-              <label className="btn btn-ghost insert-image-btn">
-                {uploadingBodyImage ? 'Uploading…' : 'Insert image'}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={handleBodyImageUpload}
-                  disabled={uploadingBodyImage}
-                  hidden
-                />
-              </label>
+              <InsertImageButton
+                bodyText={bodyText}
+                textareaRef={bodyTextareaRef}
+                onChange={setBodyText}
+                onError={setError}
+              />
             )}
           </div>
 
@@ -443,15 +322,11 @@ function PostEditorForm({ slug, isNew }) {
               <textarea
                 ref={bodyTextareaRef}
                 className="body-editor"
+                aria-label="Body"
                 value={bodyText}
                 onChange={(event) => setBodyText(event.target.value)}
                 rows={16}
-                placeholder={
-                  'Write in plain paragraphs, separated by a blank line.\n\n' +
-                  '### Use this for a subheading\n\n' +
-                  '> Use this for a pulled quote\n\n' +
-                  '```\nUse triple backtick fences for code\n```'
-                }
+                placeholder={BODY_PLACEHOLDER}
               />
               <p className="body-hint">
                 Blank line = new paragraph · <code>### heading</code> ·{' '}
@@ -486,29 +361,7 @@ function PostEditorForm({ slug, isNew }) {
           )}
         </div>
 
-        <label className="field reading-time-field">
-          <span>Reading time (minutes)</span>
-          <div className="reading-time-row">
-            <input
-              type="number"
-              min="1"
-              value={readingTimeValue}
-              onChange={(event) => handleReadingTimeChange(event.target.value)}
-            />
-            {readingTimeTouched && (
-              <button
-                type="button"
-                className="comment-action-btn"
-                onClick={() => {
-                  setReadingTimeTouched(false)
-                  setReadingTimeValue(String(estimateReadingTime(parsedContent)))
-                }}
-              >
-                Use auto-estimate
-              </button>
-            )}
-          </div>
-        </label>
+        <ReadingTimeField readingTime={readingTime} content={parsedContent} />
 
         <label className="field">
           <span>Schedule for later (optional)</span>

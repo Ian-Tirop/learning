@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { useAdmin } from '../../context/AdminContext'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { useAdmin } from '../../hooks/useAdmin'
 import { PasswordField } from '../../components/PasswordField'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMetaRobots } from '../../hooks/useMetaRobots'
+import { FormError } from '../../components/FormError'
 import '../write/Write.css'
 import './Login.css'
+import '../account/Account.css'
 
 export function Login() {
   useDocumentTitle('Admin login — Ian Tirop')
@@ -76,11 +78,7 @@ export function Login() {
               autoFocus
             />
           </label>
-          {error && (
-            <p className="comment-error" role="alert">
-              {error}
-            </p>
-          )}
+          <FormError>{error}</FormError>
           <button type="submit" className="btn btn-primary" disabled={submitting}>
             {submitting ? 'Verifying…' : 'Verify'}
           </button>
@@ -105,15 +103,15 @@ export function Login() {
           autoComplete="current-password"
           autoFocus
         />
-        {error && (
-          <p className="comment-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Logging in…' : 'Log in'}
         </button>
       </form>
+
+      <p className="login-switch">
+        <Link to="/admin/forgot-password">Forgot your password?</Link>
+      </p>
     </section>
   )
 }

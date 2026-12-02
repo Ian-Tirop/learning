@@ -89,3 +89,11 @@ export function serializePostBody(content) {
     })
     .join('\n\n')
 }
+
+// "CSS, Debugging ,  " -> ['css', 'debugging']
+export function parseTagsInput(input) {
+  return input
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean)
+}

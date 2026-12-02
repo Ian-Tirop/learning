@@ -1,6 +1,6 @@
 // Optional per-post poll + quiz shown on the article page, keyed by slug.
 // Posts without an entry here simply render without a poll/quiz section.
-export const postExtras = {
+const postExtras = {
   'why-i-cant-stop-recommending-chainquest-ke': {
     poll: {
       question: "Would you join a free weekly builder community like ChainQuest Ke's WhatsApp group?",

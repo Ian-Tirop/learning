@@ -28,15 +28,6 @@ export async function getPostBySlug(slug, { token } = {}) {
   return data.post
 }
 
-export async function getAdjacentPosts(slug) {
-  const visible = await getAllPosts()
-  const index = visible.findIndex((post) => post.slug === slug)
-  return {
-    prev: index >= 0 ? visible[index + 1] : undefined,
-    next: index > 0 ? visible[index - 1] : undefined,
-  }
-}
-
 /** Admin: creates as draft/published directly. Reader: always goes to `pending` review; returns an editToken for that submission. */
 export async function createPost(payload) {
   return api.post('/api/posts', payload)

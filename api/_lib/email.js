@@ -5,28 +5,31 @@
 // Gracefully does nothing if RESEND_API_KEY or RESEND_FROM_EMAIL isn't
 // set, exactly like the chat widget hides itself without ANTHROPIC_API_KEY
 // — a missing key degrades to "no email sent" rather than a crash.
-import crypto from 'node:crypto'
-
-function getSecret() {
-  const secret = process.env.ADMIN_SESSION_SECRET
-  if (!secret) throw new Error('ADMIN_SESSION_SECRET is not set')
-  return secret
-}
+import { sign, safeEqual } from './auth.js'
+import { getAllSubscriberEmails, markNewsletterSent, setPasswordResetToken } from './db.js'
 
 // Lets an unsubscribe link identify + authorize itself without an account
 // system — anyone with this token for this exact email can unsubscribe it,
 // nobody else's.
-export function makeUnsubscribeToken(email) {
-  return crypto.createHmac('sha256', getSecret()).update(email.toLowerCase()).digest('hex')
+function makeUnsubscribeToken(email) {
+  return sign(email.toLowerCase())
 }
 
 export function verifyUnsubscribeToken(email, token) {
   if (!token || typeof token !== 'string') return false
-  const expected = makeUnsubscribeToken(email)
-  const a = Buffer.from(token)
-  const b = Buffer.from(expected)
-  if (a.length !== b.length) return false
-  return crypto.timingSafeEqual(a, b)
+  return safeEqual(token, makeUnsubscribeToken(email))
+}
+
+// Post titles, comment text and reader names are user-supplied — escape
+// them before they go into an email's HTML so nobody can smuggle links or
+// markup into mail sent under the blog's name.
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function isConfigured() {
@@ -47,20 +50,24 @@ function chunk(array, size) {
   return chunks
 }
 
+function postToResend(path, payload) {
+  return fetch(`https://api.resend.com${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+}
+
 // The single-recipient send used by every transactional email below
 // (password reset, submission status, comment replies). Same graceful
 // no-op as sendPublishNotification when Resend isn't configured.
 async function sendEmail(to, subject, html) {
   if (!isConfigured()) return { sent: false }
 
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ from: process.env.RESEND_FROM_EMAIL, to, subject, html }),
-  })
+  const response = await postToResend('/emails', { from: process.env.RESEND_FROM_EMAIL, to, subject, html })
 
   if (!response.ok) {
     const body = await response.text().catch(() => '')
@@ -92,12 +99,12 @@ export async function sendSubmissionStatusEmail(email, post, status, reviewNote)
     isApproved
       ? `
         <p>Good news — Ian approved and published your post:</p>
-        <h2><a href="${postUrl}">${post.title}</a></h2>
+        <h2><a href="${postUrl}">${escapeHtml(post.title)}</a></h2>
         <p><a href="${postUrl}">Read it live →</a></p>
       `
       : `
-        <p>Ian reviewed your submission "<strong>${post.title}</strong>" and it wasn't approved this time.</p>
-        ${reviewNote ? `<p><strong>Note:</strong> ${reviewNote}</p>` : ''}
+        <p>Ian reviewed your submission "<strong>${escapeHtml(post.title)}</strong>" and it wasn't approved this time.</p>
+        ${reviewNote ? `<p><strong>Note:</strong> ${escapeHtml(reviewNote)}</p>` : ''}
         <p>You're welcome to revise and resubmit any time.</p>
       `,
   )
@@ -117,9 +124,9 @@ export async function sendCommentReplyNotification(email, { replierName, comment
     email,
     `${replierName} replied to your comment`,
     `
-      <p><strong>${replierName}</strong> replied to your comment on
-      <a href="${postUrl}">${postTitle}</a>:</p>
-      <blockquote style="margin:8px 0;padding-left:12px;border-left:3px solid #ccc;color:#444">${commentText}</blockquote>
+      <p><strong>${escapeHtml(replierName)}</strong> replied to your comment on
+      <a href="${postUrl}">${escapeHtml(postTitle)}</a>:</p>
+      <blockquote style="margin:8px 0;padding-left:12px;border-left:3px solid #ccc;color:#444">${escapeHtml(commentText)}</blockquote>
       <p><a href="${postUrl}">View the conversation →</a></p>
     `,
   )
@@ -169,8 +176,8 @@ export async function sendPublishNotification(post, subscriberEmails) {
       subject: `New post: ${post.title}`,
       html: `
         <p>Ian just published a new post:</p>
-        <h2><a href="${postUrl}">${post.title}</a></h2>
-        <p>${post.excerpt}</p>
+        <h2><a href="${postUrl}">${escapeHtml(post.title)}</a></h2>
+        <p>${escapeHtml(post.excerpt)}</p>
         <p><a href="${postUrl}">Read it →</a></p>
         <hr />
         <p style="font-size:12px;color:#666">
@@ -183,14 +190,7 @@ export async function sendPublishNotification(post, subscriberEmails) {
 
   let anySent = false
   for (const batch of chunk(messages, 100)) {
-    const response = await fetch('https://api.resend.com/emails/batch', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(batch),
-    })
+    const response = await postToResend('/emails/batch', batch)
 
     if (!response.ok) {
       const body = await response.text().catch(() => '')
@@ -201,4 +201,53 @@ export async function sendPublishNotification(post, subscriberEmails) {
   }
 
   return { sent: anySent }
+}
+
+// The "post just went live" step shared by every publish path (creating a
+// post as published, approving/publishing an existing one, and the
+// scheduled-post cron): send the newsletter, then record that it went out
+// so a later unpublish/republish cycle never re-notifies. Pass
+// `subscriberEmails` when publishing several posts at once to look the
+// list up only once.
+export async function sendNewsletterForPost(post, subscriberEmails) {
+  const emails = subscriberEmails ?? (await getAllSubscriberEmails())
+  const { sent } = await sendPublishNotification(post, emails)
+  if (sent) await markNewsletterSent(post.slug)
+}
+
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000 // 30 minutes
+
+// Issues a fresh reset token for `email` and emails the link — shared by a
+// reader's own "forgot password" and the admin's "force password reset".
+// Returns { sent } like the other senders here.
+export async function sendPasswordReset(email) {
+  const token = crypto.randomUUID()
+  const expires = new Date(Date.now() + RESET_TOKEN_TTL_MS)
+  await setPasswordResetToken(email, token, expires)
+  const resetUrl = `${getSiteUrl()}/account/reset-password?email=${encodeURIComponent(email)}&token=${token}`
+  return sendPasswordResetEmail(email, resetUrl)
+}
+
+// A Contact-page message, forwarded to the admin's recovery email so it
+// doesn't sit unseen in the dashboard. Reply-To is the sender, so hitting
+// reply in the mail client answers them directly.
+export async function sendContactMessageNotification(adminEmail, { name, email, topic, message }) {
+  if (!adminEmail || !isConfigured()) return { sent: false }
+  const response = await postToResend('/emails', {
+    from: process.env.RESEND_FROM_EMAIL,
+    to: adminEmail,
+    reply_to: email,
+    subject: `New message (${topic}) from ${name}`,
+    html: `
+      <p><strong>${escapeHtml(name)}</strong> (${escapeHtml(email)}) sent a message from the contact page.</p>
+      <p><strong>Topic:</strong> ${escapeHtml(topic)}</p>
+      <blockquote style="margin:8px 0;padding-left:12px;border-left:3px solid #ccc;color:#444;white-space:pre-wrap">${escapeHtml(message)}</blockquote>
+      <p style="font-size:12px;color:#666">${getSiteUrl()}</p>
+    `,
+  })
+  if (!response.ok) {
+    console.error('Resend contact notification failed:', response.status, await response.text().catch(() => ''))
+    return { sent: false }
+  }
+  return { sent: true }
 }

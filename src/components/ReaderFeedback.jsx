@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sendFeedback } from '../data/inboxStore'
 import { posts } from '../data/posts'
+import { useTransientValue } from '../hooks/useTransientValue'
 import './ReaderFeedback.css'
 
 const INTERESTS = [...new Set(posts.flatMap((post) => post.tags))].sort()
@@ -24,7 +25,7 @@ export function ReaderFeedback() {
   const [form, setForm] = useState(emptyForm)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [justSubmitted, setJustSubmitted] = useState(false)
+  const [justSubmitted, showJustSubmitted] = useTransientValue(4000)
 
   const updateField = (field, value) => setForm((prev) => ({ ...prev, [field]: value }))
 
@@ -51,8 +52,7 @@ export function ReaderFeedback() {
     try {
       await sendFeedback({ ...form, name: form.name.trim(), message })
       setForm(emptyForm)
-      setJustSubmitted(true)
-      setTimeout(() => setJustSubmitted(false), 4000)
+      showJustSubmitted(true)
     } catch (err) {
       setError(err.message || 'Could not send that right now.')
     } finally {

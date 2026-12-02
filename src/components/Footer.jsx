@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { social } from '../data/social'
-import { useAdmin } from '../context/AdminContext'
+import { useAdmin } from '../hooks/useAdmin'
 import './Footer.css'
 
 // Trimmed to what's actually worth a second click from the footer — the
@@ -12,6 +12,7 @@ const exploreLinks = [
   { to: '/blog', label: 'Blog' },
   { to: '/community', label: 'Community' },
   { to: '/topics', label: 'Topics' },
+  { to: '/archive', label: 'Archive' },
 ]
 
 const connectLinks = [
@@ -69,8 +70,8 @@ export function Footer() {
           <p className="footer-col-title">Connect</p>
           <ul>
             {connectLinks.map((link) => (
-              <li key={link.to || link.href}>
-                {link.to ? <Link to={link.to}>{link.label}</Link> : <a href={link.href}>{link.label}</a>}
+              <li key={link.to}>
+                <Link to={link.to}>{link.label}</Link>
               </li>
             ))}
           </ul>

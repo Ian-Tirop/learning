@@ -1,5 +1,5 @@
-// Consolidates login/logout/session/analytics/scheduling/2FA into one
-// function file — Vercel's Hobby plan caps a deployment at 12 Serverless
+// Consolidates login/logout/session/analytics/scheduling/2FA and reader-
+// account moderation into one function file — Vercel's Hobby plan caps a deployment at 12 Serverless
 // Functions, and having each tiny admin endpoint as its own file was part
 // of what pushed the project over that limit. A dynamic [action].js keeps
 // stable URL paths (/api/admin/login, /api/admin/logout, etc.) so the
@@ -22,7 +22,6 @@ import {
   getSiteAnalytics,
   publishDuePosts,
   getAllSubscriberEmails,
-  markNewsletterSent,
   getAdminSetting,
   setAdminSetting,
   deleteAdminSetting,
@@ -32,21 +31,44 @@ import {
   deleteAccount,
   createAccountWarning,
   getAccountWarnings,
-  setPasswordResetToken,
   getFollowCounts,
   updateAccountAvatar,
 } from '../_lib/db.js'
 import {
-  sendPublishNotification,
-  sendAdminSecurityAlert,
+  getSiteUrl,
   sendPasswordResetEmail,
+  sendNewsletterForPost,
+  sendAdminSecurityAlert,
+  sendPasswordReset,
   sendAccountContactEmail,
   sendAccountWarningEmail,
-  getSiteUrl,
 } from '../_lib/email.js'
 import { generateTotpSecret, otpauthUrl, verifyTotpCode } from '../_lib/totp.js'
 import { uploadImageFromDataUrl } from '../_lib/upload.js'
-import { withErrorHandling } from '../_lib/http.js'
+import { withErrorHandling, trimmedString } from '../_lib/http.js'
+
+const MIN_PASSWORD_LENGTH = 10
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000 // 30 minutes
+const RESET_RESEND_COOLDOWN_MS = 60 * 1000
+
+// The admin password starts life as the ADMIN_PASSWORD env var. Once it's
+// changed or reset from the site, a scrypt hash in admin_settings takes
+// over, so recovering access never requires a redeploy. Deleting that
+// setting (or running `npm run admin:reset-password`) is the way back.
+async function checkAdminPassword(password) {
+  const storedHash = await getAdminSetting('admin_password_hash')
+  if (storedHash) return verifyPassword(password, storedHash)
+  const envPassword = process.env.ADMIN_PASSWORD
+  return Boolean(envPassword) && safeEqual(password, envPassword)
+}
+
+async function isAdminPasswordConfigured() {
+  return Boolean(process.env.ADMIN_PASSWORD || (await getAdminSetting('admin_password_hash')))
+}
+
+function hashResetToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex')
+}
 
 async function isTwoFactorEnabled() {
   return (await getAdminSetting('totp_enabled')) === 'true'
@@ -73,6 +95,14 @@ function generateBackupCodes(count = 8) {
   return Array.from({ length: count }, () => crypto.randomBytes(4).toString('hex').toUpperCase())
 }
 
+// Looks up the reader account an admin action targets, sending the 404
+// itself if there isn't one — so callers can just `if (!account) return`.
+async function findTargetAccount(accountId, res) {
+  const account = accountId ? await getAccountById(accountId) : null
+  if (!account) res.status(404).json({ error: 'No account with that id.' })
+  return account
+}
+
 async function handler(req, res) {
   const action = req.query?.action
 
@@ -82,8 +112,7 @@ async function handler(req, res) {
   }
 
   if (action === 'login' && req.method === 'POST') {
-    const adminPassword = process.env.ADMIN_PASSWORD
-    if (!adminPassword) {
+    if (!(await isAdminPasswordConfigured())) {
       res.status(500).json({ error: 'Admin login is not configured on the server yet.' })
       return
     }
@@ -94,7 +123,7 @@ async function handler(req, res) {
       return
     }
 
-    if (!safeEqual(password, adminPassword)) {
+    if (!(await checkAdminPassword(password))) {
       res.status(401).json({ error: 'Incorrect password.' })
       return
     }
@@ -205,6 +234,81 @@ async function handler(req, res) {
     return
   }
 
+  // Logged-in password change. Needs the current password even with a
+  // valid session, so a borrowed/hijacked session alone can't lock the
+  // real admin out.
+  if (action === 'change-password' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return
+    const { currentPassword, newPassword } = req.body || {}
+    if (typeof currentPassword !== 'string' || !(await checkAdminPassword(currentPassword))) {
+      res.status(401).json({ error: 'Your current password is incorrect.' })
+      return
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({ error: `Your new password must be at least ${MIN_PASSWORD_LENGTH} characters.` })
+      return
+    }
+    await setAdminSetting('admin_password_hash', hashPassword(newPassword))
+    await sendAdminSecurityAlert(
+      await getAdminSetting('admin_email'),
+      'Admin password changed',
+      'The admin password for your blog was just changed. If this wasn’t you, reset it from the admin login page immediately.',
+    )
+    res.status(200).json({ ok: true })
+    return
+  }
+
+  // "Forgot password" from the login page. Always answers the same way so
+  // the response never reveals whether a recovery email is set or whether
+  // email sending works; the link goes only to the saved recovery email,
+  // never to an address supplied in the request.
+  if (action === 'forgot-password' && req.method === 'POST') {
+    const adminEmail = await getAdminSetting('admin_email')
+    const lastSent = Number(await getAdminSetting('admin_reset_sent_at')) || 0
+    if (adminEmail && Date.now() - lastSent > RESET_RESEND_COOLDOWN_MS) {
+      const token = crypto.randomBytes(32).toString('hex')
+      await setAdminSetting('admin_reset_token_hash', hashResetToken(token))
+      await setAdminSetting('admin_reset_expires', String(Date.now() + RESET_TOKEN_TTL_MS))
+      await setAdminSetting('admin_reset_sent_at', String(Date.now()))
+      await sendPasswordResetEmail(adminEmail, `${getSiteUrl()}/admin/reset-password?token=${token}`)
+    }
+    res.status(200).json({ ok: true })
+    return
+  }
+
+  // Completes a reset from the emailed link. Single use: the token is
+  // cleared on success. Doesn't sign the admin in — they log in normally
+  // afterwards, so two-factor (if enabled) still applies.
+  if (action === 'reset-password' && req.method === 'POST') {
+    const { token, newPassword } = req.body || {}
+    const storedHash = await getAdminSetting('admin_reset_token_hash')
+    const expires = Number(await getAdminSetting('admin_reset_expires')) || 0
+    const valid =
+      typeof token === 'string' &&
+      token.length > 0 &&
+      storedHash &&
+      Date.now() < expires &&
+      safeEqual(hashResetToken(token), storedHash)
+    if (!valid) {
+      res.status(400).json({ error: 'That reset link is invalid or has expired. Request a new one.' })
+      return
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({ error: `Your new password must be at least ${MIN_PASSWORD_LENGTH} characters.` })
+      return
+    }
+    await setAdminSetting('admin_password_hash', hashPassword(newPassword))
+    await deleteAdminSetting('admin_reset_token_hash')
+    await deleteAdminSetting('admin_reset_expires')
+    await sendAdminSecurityAlert(
+      await getAdminSetting('admin_email'),
+      'Admin password reset',
+      'Your admin password was just reset using the emailed recovery link. If this wasn’t you, reset it again and check who can read your recovery inbox.',
+    )
+    res.status(200).json({ ok: true })
+    return
+  }
+
   if (action === 'recovery-email' && req.method === 'GET') {
     if (!requireAdmin(req, res)) return
     res.status(200).json({ email: await getAdminSetting('admin_email') })
@@ -213,8 +317,7 @@ async function handler(req, res) {
 
   if (action === 'recovery-email' && req.method === 'POST') {
     if (!requireAdmin(req, res)) return
-    const { email } = req.body || {}
-    const trimmed = typeof email === 'string' ? email.trim().toLowerCase() : ''
+    const trimmed = trimmedString(req.body?.email).toLowerCase()
     if (!trimmed || !trimmed.includes('@')) {
       res.status(400).json({ error: 'A valid email is required.' })
       return
@@ -262,9 +365,7 @@ async function handler(req, res) {
     if (published.length > 0) {
       const emails = await getAllSubscriberEmails()
       for (const post of published) {
-        if (post.newsletterSent) continue
-        const { sent } = await sendPublishNotification(post, emails)
-        if (sent) await markNewsletterSent(post.slug)
+        if (!post.newsletterSent) await sendNewsletterForPost(post, emails)
       }
     }
     res.status(200).json({ published: published.length })
@@ -317,17 +418,9 @@ async function handler(req, res) {
 
   if (action === 'reader-force-reset' && req.method === 'POST') {
     if (!requireAdmin(req, res)) return
-    const { accountId } = req.body || {}
-    const account = accountId ? await getAccountById(accountId) : null
-    if (!account) {
-      res.status(404).json({ error: 'No account with that id.' })
-      return
-    }
-    const token = crypto.randomUUID()
-    const expires = new Date(Date.now() + 30 * 60 * 1000)
-    await setPasswordResetToken(account.email, token, expires)
-    const resetUrl = `${getSiteUrl()}/account/reset-password?email=${encodeURIComponent(account.email)}&token=${token}`
-    const { sent } = await sendPasswordResetEmail(account.email, resetUrl)
+    const account = await findTargetAccount(req.body?.accountId, res)
+    if (!account) return
+    const { sent } = await sendPasswordReset(account.email)
     res.status(200).json({ ok: true, emailSent: sent })
     return
   }
@@ -335,13 +428,10 @@ async function handler(req, res) {
   if (action === 'reader-contact' && req.method === 'POST') {
     if (!requireAdmin(req, res)) return
     const { accountId, subject, message } = req.body || {}
-    const account = accountId ? await getAccountById(accountId) : null
-    if (!account) {
-      res.status(404).json({ error: 'No account with that id.' })
-      return
-    }
-    const trimmedSubject = typeof subject === 'string' ? subject.trim() : ''
-    const trimmedMessage = typeof message === 'string' ? message.trim() : ''
+    const account = await findTargetAccount(accountId, res)
+    if (!account) return
+    const trimmedSubject = trimmedString(subject)
+    const trimmedMessage = trimmedString(message)
     if (!trimmedSubject || !trimmedMessage) {
       res.status(400).json({ error: 'A subject and message are both required.' })
       return
@@ -354,12 +444,9 @@ async function handler(req, res) {
   if (action === 'reader-warn' && req.method === 'POST') {
     if (!requireAdmin(req, res)) return
     const { accountId, note } = req.body || {}
-    const account = accountId ? await getAccountById(accountId) : null
-    if (!account) {
-      res.status(404).json({ error: 'No account with that id.' })
-      return
-    }
-    const trimmedNote = typeof note === 'string' ? note.trim() : ''
+    const account = await findTargetAccount(accountId, res)
+    if (!account) return
+    const trimmedNote = trimmedString(note)
     if (!trimmedNote) {
       res.status(400).json({ error: 'A note is required for a warning.' })
       return

@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { ThemeToggle } from './ThemeToggle'
 import { NavSearch } from './NavSearch'
-import { useAdmin } from '../context/AdminContext'
-import { useAccount } from '../context/AccountContext'
+import { useAdmin } from '../hooks/useAdmin'
+import { useAccount } from '../hooks/useAccount'
 import './Nav.css'
 
 const links = [

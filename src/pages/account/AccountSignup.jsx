@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { useAccount } from '../../context/AccountContext'
+import { useAccount } from '../../hooks/useAccount'
 import { PasswordField } from '../../components/PasswordField'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMetaRobots } from '../../hooks/useMetaRobots'
+import { FormError } from '../../components/FormError'
+import { GoogleSignIn } from '../../components/GoogleSignIn'
 import '../write/Write.css'
 import '../admin/Login.css'
 import './Account.css'
@@ -70,6 +72,8 @@ export function AccountSignup() {
         </p>
       </div>
 
+      <GoogleSignIn label="Sign up with Google" />
+
       <form className="login-form" onSubmit={handleSubmit}>
         <label className="field">
           <span>Your name</span>
@@ -108,11 +112,7 @@ export function AccountSignup() {
             <Link to="/privacy">Privacy Policy</Link>.
           </span>
         </label>
-        {error && (
-          <p className="comment-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Creating…' : 'Create account'}
         </button>

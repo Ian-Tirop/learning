@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from '../lib/apiClient'
 import './ChatWidget.css'
 
 const GREETING = "Hi! I'm a small assistant that knows Ian's blog. Ask me what he's written about, or anything else on the site."
@@ -20,8 +21,8 @@ export function ChatWidget() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/chat-status')
-      .then((response) => response.json())
+    api
+      .get('/api/chat')
       .then((data) => {
         if (!cancelled) setAvailable(Boolean(data.available))
       })
@@ -56,22 +57,11 @@ export function ChatWidget() {
     setSending(true)
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          messages: history
-            .filter((message) => message.id !== 'greeting')
-            .map((message) => ({ role: message.role, content: message.content })),
-        }),
+      const data = await api.post('/api/chat', {
+        messages: history
+          .filter((message) => message.id !== 'greeting')
+          .map((message) => ({ role: message.role, content: message.content })),
       })
-
-      const data = await response.json().catch(() => ({}))
-
-      if (!response.ok) {
-        throw new Error(data.error || 'The assistant is unavailable right now.')
-      }
-
       setMessages((prev) => [...prev, { id: makeId(), role: 'assistant', content: data.reply }])
     } catch {
       setError("Couldn't reach the assistant — it may not be set up yet, or something went wrong. Try again in a moment.")

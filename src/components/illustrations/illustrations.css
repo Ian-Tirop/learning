@@ -1,0 +1,232 @@
+/* Editorial cover illustrations — one restricted riso-style system:
+   paper + ink + at most two accents, a single 1.5px stroke everywhere
+   (non-scaling, so a thumb and a banner share the same line weight),
+   accent plates overprint with multiply (screen in dark mode). */
+.post-cover-illo,
+.illo {
+  --ink: var(--text-h);
+  --mute: var(--text);
+  --paper: color-mix(in srgb, var(--code-bg) 90%, var(--a));
+  --sheet: color-mix(in srgb, var(--bg) 60%, var(--paper));
+  --blend: multiply;
+}
+
+.post-cover-illo {
+  container-type: size;
+  background: var(--paper);
+}
+
+.illo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: var(--mono);
+}
+
+:root[data-theme='dark'] :is(.post-cover-illo, .illo) {
+  --paper: color-mix(in srgb, var(--code-bg) 88%, var(--a));
+  --sheet: color-mix(in srgb, var(--bg) 45%, var(--paper));
+  --blend: screen;
+}
+
+.illo-paper {
+  fill: var(--paper);
+}
+
+.illo :is(.k, .sa, .sb, .g) {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.illo .k {
+  stroke: var(--ink);
+}
+
+.illo .sa {
+  stroke: var(--a);
+}
+
+.illo .sb {
+  stroke: var(--b);
+}
+
+.illo .g {
+  stroke: var(--mute);
+  opacity: 0.5;
+}
+
+.illo .dt {
+  stroke-dasharray: 1 4;
+}
+
+.illo .ds {
+  stroke-dasharray: 5 4;
+}
+
+/* Fills come after strokes so `k ta` = ink outline + tinted fill. */
+.illo .fa {
+  fill: var(--a);
+  mix-blend-mode: var(--blend);
+}
+
+.illo .fb {
+  fill: var(--b);
+  mix-blend-mode: var(--blend);
+}
+
+.illo .ta {
+  fill: color-mix(in srgb, var(--a) 30%, var(--paper));
+}
+
+.illo .tb {
+  fill: color-mix(in srgb, var(--b) 30%, var(--paper));
+}
+
+.illo .kf {
+  fill: var(--ink);
+}
+
+.illo .pf {
+  fill: var(--paper);
+}
+
+.illo .sh {
+  fill: var(--sheet);
+}
+
+.illo .n {
+  fill: var(--mute);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
+.illo .nk {
+  fill: var(--ink);
+}
+
+.illo .na {
+  fill: var(--a);
+}
+
+.illo .nb {
+  fill: var(--b);
+}
+
+.illo .tx {
+  fill: var(--mute);
+  opacity: 0.45;
+}
+
+.illo .sf {
+  font-family: var(--heading);
+}
+
+.illo-fig {
+  opacity: 0.75;
+}
+
+.illo-hk {
+  stroke: var(--ink);
+  stroke-width: 0.9;
+  opacity: 0.6;
+}
+
+.illo-ha {
+  stroke: var(--a);
+  stroke-width: 1.2;
+}
+
+.illo-dot {
+  fill: var(--a);
+}
+
+/* Dark-mode cover: the two halves are literal light/dark UIs, so they
+   keep their own fixed surfaces whatever the site theme is. */
+.dm-light {
+  --c-bg: #fbfaf6;
+  --c-fg: #1d1b22;
+  --c-mu: #d9d5dd;
+  --c-av: color-mix(in srgb, var(--b) 45%, #fff);
+  --c-btn: var(--a);
+  --c-lbl: #fff;
+}
+
+.dm-dark {
+  --c-bg: #1b1c24;
+  --c-fg: #e9e7ee;
+  --c-mu: #3f404c;
+  --c-av: color-mix(in srgb, var(--b) 55%, #1b1c24);
+  --c-btn: color-mix(in srgb, var(--a) 60%, #fff);
+  --c-lbl: #1b1c24;
+}
+
+.dm-bg { fill: var(--c-bg); }
+.dm-fg { fill: var(--c-fg); }
+.dm-mu { fill: var(--c-mu); }
+.dm-av { fill: var(--c-av); }
+.dm-btn { fill: var(--c-btn); }
+.dm-lbl { fill: var(--c-lbl); }
+
+.dm-edge {
+  fill: none;
+  stroke: #6a6c7a;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Tall boxes (the home featured card) would crop the plate down to a
+   zoomed-in middle; letterbox it instead — the wrapper is paper-coloured,
+   so the bands read as more paper. */
+@container (max-aspect-ratio: 9 / 5) {
+  .illo:not(.illo-thumb) {
+    top: 50%;
+    bottom: auto;
+    height: auto;
+    aspect-ratio: 2;
+    translate: 0 -50%;
+  }
+}
+
+/* Very wide boxes (the /blog featured row) would slice off the top and
+   bottom of the subject; cap the crop at 3.2:1 and pad the sides. */
+@container (min-aspect-ratio: 16 / 5) {
+  .illo:not(.illo-thumb) {
+    left: 50%;
+    right: auto;
+    width: auto;
+    aspect-ratio: 3.2;
+    translate: -50% 0;
+  }
+}
+
+/* Thumbs are 56–92px: annotations become noise, so they fall away. */
+.illo-thumb .d {
+  display: none;
+}
+
+/* Hover: the offset colour plate drifts into register and the subject
+   nudges — a small, physical response instead of a zoom-and-spin. */
+.illo .off,
+.illo .mv {
+  transition: transform 0.6s var(--ease);
+}
+
+:is(.card, .post-row):hover .illo .off {
+  transform: translate(-2px, -1.5px);
+}
+
+:is(.card, .post-row):hover .illo .mv {
+  transform: translate(var(--mx, 0), var(--my, 0));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.card, .post-row):hover .illo :is(.off, .mv) {
+    transform: none;
+  }
+}

@@ -1,13 +1,6 @@
-import {
-  getPostBySlug,
-  updatePostRow,
-  deletePostRow,
-  getAllSubscriberEmails,
-  markNewsletterSent,
-  getAuthorInfo,
-} from '../_lib/db.js'
+import { getPostBySlug, updatePostRow, deletePostRow, getAuthorInfo, stripPrivatePostFields } from '../_lib/db.js'
 import { isAdminRequest, requireAdmin, safeEqual, getReaderAccountId } from '../_lib/auth.js'
-import { sendPublishNotification, sendSubmissionStatusEmail } from '../_lib/email.js'
+import { sendNewsletterForPost, sendSubmissionStatusEmail } from '../_lib/email.js'
 import { withErrorHandling } from '../_lib/http.js'
 
 async function handler(req, res) {
@@ -37,14 +30,7 @@ async function handler(req, res) {
     }
 
     if (post.status === 'published' || admin) {
-      // submittedByEmail, authorAccountId, and newsletterSent are only
-      // ever meant for Ian's eyes — strip them from anything a public/
-      // non-admin request sees, same reasoning as the list endpoint.
-      if (!admin) {
-        delete post.submittedByEmail
-        delete post.authorAccountId
-        delete post.newsletterSent
-      }
+      if (!admin) stripPrivatePostFields(post)
       res.status(200).json({ post })
       return
     }
@@ -100,9 +86,7 @@ async function handler(req, res) {
       // Only the first time a post goes live — an edit-then-republish
       // cycle (see the reader-edit branch below) never re-notifies.
       if (updated.status === 'published' && post.status !== 'published' && !updated.newsletterSent) {
-        const emails = await getAllSubscriberEmails()
-        const { sent } = await sendPublishNotification(updated, emails)
-        if (sent) await markNewsletterSent(updated.slug)
+        await sendNewsletterForPost(updated)
       }
 
       // A direct, personal email to whoever submitted it — separate from

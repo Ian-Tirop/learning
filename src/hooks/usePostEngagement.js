@@ -109,7 +109,7 @@ export function usePostEngagement(post) {
     setRawComments((prev) => [...prev, data.comment])
   }
 
-  const [reportedIds, setReportedIds] = useState(new Set())
+  const [reportedIds, setReportedIds] = useState(() => new Set())
 
   const reportComment = async (commentId) => {
     const data = await api.post(`/api/comment-reactions/${commentId}`, { visitorId, report: true })

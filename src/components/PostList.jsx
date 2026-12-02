@@ -12,11 +12,14 @@ import { formatDate } from '../lib/formatDate'
 import { searchPosts } from '../lib/searchPosts'
 import { isRecent } from '../lib/isRecent'
 import { getPostPath } from '../lib/postUrl'
+import { useReadingHistory } from '../hooks/useReadingHistory'
+import { ReadingMeter } from './ReadingMeter'
 
 export function PostList({ posts, loading, emptyMessage }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTag = searchParams.get('tag')
   const [query, setQuery] = useState(() => searchParams.get('q') || '')
+  const { isRead } = useReadingHistory(posts)
 
   const setActiveTag = (tag) => {
     const next = new URLSearchParams(searchParams)
@@ -37,9 +40,14 @@ export function PostList({ posts, loading, emptyMessage }) {
   const taggedPosts = activeTag ? posts.filter((post) => post.tags.includes(activeTag)) : posts
   const normalizedQuery = query.trim().toLowerCase()
   const visiblePosts = normalizedQuery ? searchPosts(taggedPosts, query) : taggedPosts
+  // Only the unfiltered list leads with a big featured row — once a reader
+  // is searching or filtering, every result should look equally weighted.
+  const featureFirst = !activeTag && !normalizedQuery
 
   return (
     <>
+      {!loading && <ReadingMeter posts={posts} className="post-list-meter" />}
+
       <div className="search-box">
         <svg className="icon" role="presentation" aria-hidden="true">
           <use href="/icons.svg#search-icon"></use>
@@ -85,8 +93,16 @@ export function PostList({ posts, loading, emptyMessage }) {
         {!loading &&
           visiblePosts.map((post, index) => (
             <Reveal as="li" key={post.slug} delay={Math.min(index, 8) * 60}>
-              <Link to={getPostPath(post)} className="post-row">
-                <PostCover cover={post.cover} size="thumb" />
+              <Link
+                to={getPostPath(post)}
+                className={`post-row${featureFirst && index === 0 ? ' post-row-featured' : ''}`}
+              >
+                <PostCover
+                  cover={post.cover}
+                  size={featureFirst && index === 0 ? 'card' : 'thumb'}
+                  fallbackSeed={post.slug}
+                  tags={post.tags}
+                />
                 <div className="post-row-main">
                   <h2>
                     {post.slug === posts[0]?.slug && isRecent(post.date) && (
@@ -107,6 +123,14 @@ export function PostList({ posts, loading, emptyMessage }) {
                   <span>{formatDate(post.date)}</span>
                   <span>{post.readingTime} min read</span>
                   {post.submittedByName && <span>by {post.submittedByName}</span>}
+                  {isRead(post.slug) && (
+                    <span className="post-read-mark">
+                      <svg className="icon" role="presentation" aria-hidden="true">
+                        <use href="/icons.svg#check-icon"></use>
+                      </svg>
+                      Read
+                    </span>
+                  )}
                 </div>
               </Link>
             </Reveal>

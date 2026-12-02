@@ -7,12 +7,14 @@ import { Blog } from './pages/Blog'
 import { Community } from './pages/Community'
 import { BlogPost } from './pages/BlogPost'
 import { Topics } from './pages/Topics'
+import { Archive } from './pages/Archive'
 import { About } from './pages/About'
 import { Contact } from './pages/Contact'
 import { Terms } from './pages/Terms'
 import { Privacy } from './pages/Privacy'
 import { Submit } from './pages/Submit'
 import { Login } from './pages/admin/Login'
+import { AdminForgotPassword, AdminResetPassword } from './pages/admin/AdminPasswordRecovery'
 import { Security } from './pages/admin/Security'
 import { AccountSignup } from './pages/account/AccountSignup'
 import { AccountLogin } from './pages/account/AccountLogin'
@@ -59,6 +61,7 @@ function App() {
                 <Route path="/blog/:slug" element={<BlogPost />} />
                 <Route path="/community/:slug" element={<BlogPost />} />
                 <Route path="/topics" element={<Topics />} />
+                <Route path="/archive" element={<Archive />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/terms" element={<Terms />} />
@@ -66,6 +69,8 @@ function App() {
                 <Route path="/submit" element={<Submit />} />
                 <Route path="/submit/edit/:slug" element={<Submit />} />
                 <Route path="/admin/login" element={<Login />} />
+                <Route path="/admin/forgot-password" element={<AdminForgotPassword />} />
+                <Route path="/admin/reset-password" element={<AdminResetPassword />} />
                 <Route path="/admin/security" element={<Security />} />
                 <Route path="/account/signup" element={<AccountSignup />} />
                 <Route path="/account/login" element={<AccountLogin />} />

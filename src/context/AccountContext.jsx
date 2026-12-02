@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import * as accountStore from '../data/accountStore'
-
-const AccountContext = createContext(null)
+import { AccountContext } from '../hooks/useAccount'
 
 export function AccountProvider({ children }) {
   const [account, setAccount] = useState(null)
@@ -60,10 +59,4 @@ export function AccountProvider({ children }) {
       {children}
     </AccountContext.Provider>
   )
-}
-
-export function useAccount() {
-  const context = useContext(AccountContext)
-  if (!context) throw new Error('useAccount must be used within an AccountProvider')
-  return context
 }

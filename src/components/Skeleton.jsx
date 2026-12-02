@@ -1,7 +1,7 @@
 import './Skeleton.css'
 
 /** A shimmering placeholder block — pass width/height as CSS values. */
-export function Skeleton({ width = '100%', height = '16px', radius = '6px', className = '' }) {
+function Skeleton({ width = '100%', height = '16px', radius = '6px', className = '' }) {
   return (
     <span
       className={`skeleton ${className}`.trim()}

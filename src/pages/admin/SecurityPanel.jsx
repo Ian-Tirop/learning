@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useToast } from '../../context/ToastContext'
+import { useToast } from '../../hooks/useToast'
 import {
   getTwoFactorStatus,
   startTwoFactorSetup,
@@ -7,7 +7,10 @@ import {
   disableTwoFactor,
   getRecoveryEmail,
   setRecoveryEmail,
+  changeAdminPassword,
 } from '../../data/adminStore'
+import { FormError } from '../../components/FormError'
+import { PasswordField } from '../../components/PasswordField'
 import './Login.css'
 import './Security.css'
 
@@ -58,11 +61,7 @@ function SetupFlow({ onEnabled }) {
           Two-factor authentication is currently <strong>off</strong>. Turning it on requires an
           authenticator app (Google Authenticator, 1Password, Authy...).
         </p>
-        {error && (
-          <p className="comment-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={handleStart}>
           {saving ? 'Starting…' : 'Set up two-factor authentication'}
         </button>
@@ -89,11 +88,7 @@ function SetupFlow({ onEnabled }) {
               autoFocus
             />
           </label>
-          {error && (
-            <p className="comment-error" role="alert">
-              {error}
-            </p>
-          )}
+          <FormError>{error}</FormError>
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? 'Confirming…' : 'Confirm and turn on'}
           </button>
@@ -163,11 +158,7 @@ function DisableFlow({ onDisabled }) {
             autoFocus
           />
         </label>
-        {error && (
-          <p className="comment-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <button type="submit" className="btn btn-ghost" disabled={saving}>
           {saving ? 'Turning off…' : 'Turn off two-factor authentication'}
         </button>
@@ -200,8 +191,8 @@ function RecoveryEmailForm({ currentEmail, onSaved }) {
   return (
     <div className="security-card">
       <p className="write-intro">
-        A recovery email gets a heads-up whenever two-factor authentication is turned on or off on
-        your admin login — useful if that ever happens without you.
+        Your recovery email receives password-reset links from the admin login page, plus a
+        heads-up whenever your password or two-factor settings change.
       </p>
       <form className="login-form" onSubmit={handleSubmit}>
         <label className="field">
@@ -213,13 +204,79 @@ function RecoveryEmailForm({ currentEmail, onSaved }) {
             placeholder="you@example.com"
           />
         </label>
-        {error && (
-          <p className="comment-error" role="alert">
-            {error}
-          </p>
-        )}
+        <FormError>{error}</FormError>
         <button type="submit" className="btn btn-ghost" disabled={saving}>
           {saving ? 'Saving…' : 'Save recovery email'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+const MIN_PASSWORD_LENGTH = 10
+
+function ChangePasswordForm() {
+  const showToast = useToast()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setError('')
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`)
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.')
+      return
+    }
+    setSaving(true)
+    try {
+      await changeAdminPassword(currentPassword, newPassword)
+      showToast('Admin password changed', { type: 'success' })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (err) {
+      setError(err.message || 'Could not change your password.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="security-card">
+      <p className="write-intro">
+        Change your admin password. It takes effect immediately and replaces the
+        ADMIN_PASSWORD set on the server.
+      </p>
+      <form className="login-form" onSubmit={handleSubmit}>
+        <PasswordField
+          label="Current password"
+          value={currentPassword}
+          onChange={(event) => setCurrentPassword(event.target.value)}
+          autoComplete="current-password"
+        />
+        <PasswordField
+          label="New password"
+          value={newPassword}
+          onChange={(event) => setNewPassword(event.target.value)}
+          placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+          autoComplete="new-password"
+        />
+        <PasswordField
+          label="Confirm new password"
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          autoComplete="new-password"
+        />
+        <FormError>{error}</FormError>
+        <button type="submit" className="btn btn-ghost" disabled={saving}>
+          {saving ? 'Saving…' : 'Change password'}
         </button>
       </form>
     </div>
@@ -258,12 +315,14 @@ export function SecurityPanel({ onStatusChange }) {
   return (
     <>
       <p className="write-intro">
-        Two-factor authentication for your admin login.{' '}
+        Password, recovery email and two-factor authentication for your admin login.{' '}
         {recoveryEmail
-          ? `Security alerts go to ${recoveryEmail}.`
-          : "Lost your authenticator app and your backup codes? Ask me (Claude) to clear it directly from the database — that's the fallback recovery path with no recovery email set."}
+          ? `Reset links and security alerts go to ${recoveryEmail}.`
+          : 'No recovery email yet — add one so you can reset a forgotten password from the login page.'}{' '}
+        Fully locked out? Run <code>npm run admin:reset-password</code> from the project folder.
       </p>
       <div className="security-panel-cards">
+        <ChangePasswordForm />
         <RecoveryEmailForm currentEmail={recoveryEmail} onSaved={setRecoveryEmailState} />
         {enabled === false && <SetupFlow onEnabled={refresh} />}
         {enabled === true && <DisableFlow onDisabled={refresh} />}

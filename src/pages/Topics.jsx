@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAllPosts } from '../data/postStore'
 import { getTagCounts } from '../lib/tagCounts'
+import { usePublishedPosts } from '../hooks/usePublishedPosts'
 import { Reveal } from '../components/Reveal'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaDescription } from '../hooks/useMetaDescription'
@@ -13,15 +12,7 @@ export function Topics() {
   useMetaDescription('Every topic covered on the blog, with how many posts touch on each.')
   useCanonicalUrl()
 
-  const [posts, setPosts] = useState([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    getAllPosts()
-      .then(setPosts)
-      .catch(() => setPosts([]))
-      .finally(() => setLoading(false))
-  }, [])
+  const { posts, loading } = usePublishedPosts()
 
   const tags = getTagCounts(posts)
   const maxCount = tags[0]?.count || 1

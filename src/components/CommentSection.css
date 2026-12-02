@@ -351,3 +351,12 @@
   height: 28px;
   font-size: 12px;
 }
+
+/* Comfortable tap target on touch screens without changing the
+   compact desktop look. */
+@media (pointer: coarse) {
+  .comment-sort-btn,
+  .emoji-reaction-btn {
+    min-height: 40px;
+  }
+}

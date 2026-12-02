@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAllPosts } from '../data/postStore'
 import { PostList } from '../components/PostList'
+import { usePublishedPosts } from '../hooks/usePublishedPosts'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaDescription } from '../hooks/useMetaDescription'
 import { useCanonicalUrl } from '../hooks/useCanonicalUrl'
@@ -10,23 +9,9 @@ import './Blog.css'
 export function Community() {
   useDocumentTitle('Community — Ian Tirop')
   useCanonicalUrl()
-  const [posts, setPosts] = useState([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-    getAllPosts()
-      .then((fetched) => {
-        if (!cancelled) setPosts(fetched.filter((post) => post.submittedByName))
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const { posts: allPosts, loading } = usePublishedPosts()
+  // The counterpart to Blog.jsx's filter — only reader-submitted posts.
+  const posts = allPosts.filter((post) => post.submittedByName)
 
   useMetaDescription(
     `${posts.length} posts submitted by readers and published on the blog.`,

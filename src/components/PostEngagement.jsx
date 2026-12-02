@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAccount } from '../context/AccountContext'
-import { useToast } from '../context/ToastContext'
+import { useAccount } from '../hooks/useAccount'
+import { useToast } from '../hooks/useToast'
+import { useTransientValue } from '../hooks/useTransientValue'
 import './PostEngagement.css'
 
 export function PostEngagement({
@@ -21,7 +22,7 @@ export function PostEngagement({
   const { account } = useAccount()
   const showToast = useToast()
   const [hoverRating, setHoverRating] = useState(0)
-  const [copied, setCopied] = useState(false)
+  const [copied, showCopied] = useTransientValue(1800)
   const [saveError, setSaveError] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
@@ -44,8 +45,7 @@ export function PostEngagement({
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(shareUrl)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1800)
+      showCopied(true)
     } catch {
       // Clipboard access can be denied or unavailable (e.g. insecure context) — fail silently.
     }

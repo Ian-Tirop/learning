@@ -21,3 +21,25 @@
     align-self: center;
   }
 }
+
+.recovery-sent {
+  gap: 14px;
+}
+
+.recovery-hint {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.recovery-command {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--text-h);
+  overflow-x: auto;
+}

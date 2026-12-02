@@ -67,6 +67,17 @@ function mapPostRow(row) {
   }
 }
 
+// submittedByEmail, authorAccountId, and newsletterSent are only ever meant
+// for Ian's eyes (review queue / internal bookkeeping) — every post that
+// goes out to a public/non-admin request passes through this first.
+// Mutates and returns the same object.
+export function stripPrivatePostFields(post) {
+  delete post.submittedByEmail
+  delete post.authorAccountId
+  delete post.newsletterSent
+  return post
+}
+
 // `excludeVisitorId` (always bound param $1) leaves that visitor's own
 // reaction out of the aggregate — the frontend then adds its own current
 // reaction back in locally, so a toggle updates the count instantly without
@@ -110,6 +121,32 @@ export async function getAllPostsForAdmin(excludeVisitorId = null) {
 export async function getPostBySlug(slug, excludeVisitorId = null) {
   const rows = await sqlQuery(postsWithStats('WHERE p.slug = $2', 'LIMIT 1'), [excludeVisitorId, slug])
   return rows[0] ? mapPostRow(rows[0]) : null
+}
+
+// Just the public-facing fields a share preview needs (/api/share/og image,
+// /api/share/page meta tags), and only for a published post — the status
+// check lives in the WHERE clause rather than in the caller so a draft,
+// pending, scheduled, or rejected post's title can never reach a crawler
+// by way of a forgotten `if`. Skips the reactions join getPostBySlug does,
+// since crawlers hit these endpoints far more often than readers do.
+export async function getPublishedPostPreview(slug) {
+  const rows = await sql`
+    SELECT slug, title, excerpt, tags, cover, date, reading_time, submitted_by_name, updated_at
+    FROM posts WHERE slug = ${slug} AND status = 'published' LIMIT 1
+  `
+  const row = rows[0]
+  if (!row) return null
+  return {
+    slug: row.slug,
+    title: row.title,
+    excerpt: row.excerpt,
+    tags: row.tags || [],
+    cover: row.cover,
+    date: row.date,
+    readingTime: row.reading_time,
+    submittedByName: row.submitted_by_name || undefined,
+    updatedAt: row.updated_at,
+  }
 }
 
 export async function getPostsForAccount(accountId) {
@@ -380,7 +417,7 @@ export async function toggleCommentReport(commentId, visitorId) {
   return true
 }
 
-export async function getReportedComments() {
+async function getReportedComments() {
   const rows = await sql`
     SELECT c.id, c.name, c.body, c.post_slug, c.account_id, p.title AS post_title,
       COUNT(r.visitor_id)::int AS report_count

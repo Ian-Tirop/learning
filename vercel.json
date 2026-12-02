@@ -1,4 +1,13 @@
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "rewrites": [
+    { "source": "/blog/:slug", "destination": "/api/share/page?slug=:slug" },
+    { "source": "/community/:slug", "destination": "/api/share/page?slug=:slug" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "functions": {
+    "api/share/[action].js": {
+      "includeFiles": "{api/_lib/og-fonts/*.ttf,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
+    }
+  },
   "crons": [{ "path": "/api/admin/cron-publish-scheduled", "schedule": "0 6 * * *" }]
 }

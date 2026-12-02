@@ -5,8 +5,10 @@ Postgres-backed API. Routed multi-page site, light/dark theme with a
 view-transition crossfade, real shared comments with emoji reactions and
 moderation, reader accounts with a tabbed profile dashboard, a public
 "submit a post" review workflow, scheduled publishing, real email
-(newsletter + transactional), two-factor admin auth, an AI chat widget, and
-SEO basics (sitemap, RSS, Open Graph).
+(newsletter + transactional), two-factor admin auth with password recovery,
+an AI chat widget, per-post social share cards, bespoke editorial cover
+illustrations, reading streaks, an archive, a contact form, and SEO
+(sitemap, RSS, Open Graph, schema.org structured data).
 
 This started as a fully static, no-backend demo. It now has a real
 database, real accounts, and real email — see
@@ -16,15 +18,20 @@ database, real accounts, and real email — see
 
 ## Features
 
-- **Pages**: Home, Blog (list + search + tag filter), Topics (every tag with
-  a post count), individual post pages, About, Contact, Submit, reader
-  signup/login/profile, admin login, and a 404.
+- **Pages**: Home, Blog (list + search + tag filter), Community, Topics
+  (every tag with a post count), Archive (every post by year and month),
+  individual post pages, About, Contact, Submit, reader signup/login/
+  profile, admin login + password recovery, and a 404.
 - **Light/dark theme**: toggled from the nav, persisted to `localStorage`,
   applied before first paint (an inline script in `index.html` sets it ahead
   of the React bundle, so there's no flash of the wrong theme), and
   crossfades with the View Transitions API on browsers that support it.
-- **Generated cover art**: every post gets an on-brand SVG cover (gradient +
-  icon + pattern) instead of stock photos — see `src/components/PostCover.jsx`.
+- **Editorial cover illustrations**: each post gets a bespoke, theme-aware
+  SVG illustration of its actual idea (a baseline-grid diagram for the
+  line-height bug, an easing curve for the 200ms post…), with tag-based
+  fallbacks for new posts — see `src/components/illustrations/` and
+  `PostCover.jsx`. An uploaded cover photo always wins; editor previews
+  still show the chosen gradient preset.
 - **Real, shared engagement per post**: like/dislike, a 5-star rating, and
   comments with nested replies, **emoji reactions** (👍 ❤️ 😂 🎉 😮 👎), and a
   **Report** flag readers can raise on an abusive comment — every visitor
@@ -109,6 +116,24 @@ database, real accounts, and real email — see
   grounded in the live post content — shows up automatically once
   `ANTHROPIC_API_KEY` is configured, and stays hidden otherwise. See
   [AI chat widget](#ai-chat-widget).
+- **Magazine layouts**: a large featured post on the home page and at the
+  top of the unfiltered Blog/Community lists, a "the blog in numbers" strip
+  (posts, topics, minutes of reading, community writers — all computed from
+  live data), and a gradient drop cap on each article's opening paragraph.
+- **Reader retention**: a mid-article **Up next** card placed between two
+  sections of longer posts; a per-browser **reading history** (a post counts
+  as read once you reach its end) powering "You've read 4 of 12 posts", a
+  **reading streak**, and "Read" marks on lists and the archive
+  (`src/lib/readingHistory.js` — localStorage only, no account needed).
+- **Per-post social share cards**: links shared on X, LinkedIn, WhatsApp,
+  Slack, etc. unfurl with a 1200×630 card rendered for that post (title,
+  tags, author, reading time) — see [SEO & discoverability](#seo--discoverability).
+- **Contact form**: name/email/topic/message, stored in the admin's Reader
+  feedback view (tagged "Contact message") and forwarded to the recovery
+  email with Reply-To set to the sender; honeypot spam trap, no CAPTCHA.
+- **Print-friendly articles**: printing or "Save as PDF" drops the nav,
+  comments, widgets and chat, switches to black-on-white, and spells out
+  link URLs.
 - Distinctive editorial type (Fraunces for headings, system sans for body),
   reduced-motion-aware entrance animations, and themed selection/scrollbar
   styling.
@@ -117,24 +142,29 @@ database, real accounts, and real email — see
 
 ```bash
 npm install
-npm run dev       # start the Vite dev server (frontend only — see below)
-npm run build     # production build to dist/
-npm run preview   # preview the production build
-npm run lint      # oxlint
+cp .env.example .env          # then fill it in (or `vercel env pull .env`)
+npm run dev                   # site + API on http://localhost:5173
+npm run build                 # production build to dist/
+npm run preview               # preview the production build
+npm run lint                  # oxlint
+npm run migrate               # one-time schema + seed setup (see Deploying)
+npm run admin:reset-password  # locked out of /admin? see Admin password recovery
+npm run email:test            # send one real email to check the Resend setup
 ```
 
-Plain `vite`/`npm run dev` serves **only the frontend** — it has no idea
-`/api/*` exists, so every API call fails locally unless you also run the
-Vercel CLI's dev server, which understands both:
+`npm run dev` serves **both the frontend and the `api/` functions**: a
+small dev-only Vite plugin (`scripts/vite-api-dev.js`) loads `.env`, maps
+`/api/*` to the handler files the same way Vercel does (exact file →
+`index.js` → `[param].js`), and shims the bits of Vercel's `req`/`res`
+helpers the handlers use. API edits hot-reload. It does **not** apply
+`vercel.json` rewrites, so the crawler-facing share page is tested by
+hitting `/api/share/page?slug=…` directly; `vercel dev` still works if you
+want a byte-for-byte Vercel emulation.
 
-```bash
-npm install -g vercel
-vercel dev
-```
-
-`vercel dev` needs the same environment variables production does (see
-[Deploying](#deploying)) — either `vercel env pull` after linking the
-project, or a local `.env` (`cp .env.example .env` and fill it in).
+> **Careful:** `vercel env pull` gives you the **production** database
+> URL. Anything you post, comment, approve or delete locally changes the
+> live site. For a sandbox, create a Neon branch and point `DATABASE_URL`
+> at it.
 
 `dev` and `build` both regenerate `public/sitemap.xml`, `public/rss.xml`,
 and `public/robots.txt` first (via `predev`/`prebuild` →
@@ -177,11 +207,19 @@ regardless of how the functions are packaged.
      admin and reader session cookies (e.g. `openssl rand -hex 32`).
    - `ANTHROPIC_API_KEY` — from [console.anthropic.com](https://console.anthropic.com), for the chat widget.
    - `RESEND_API_KEY` / `RESEND_FROM_EMAIL` — from
-     [resend.com](https://resend.com), for the newsletter and transactional
-     emails (see [Newsletter & transactional email](#newsletter--transactional-email)).
+     [resend.com](https://resend.com), for the newsletter, password resets,
+     contact-form forwarding and other transactional emails (see
+     [Newsletter & transactional email](#newsletter--transactional-email)).
+     Verify your domain in Resend, set FROM to an address on it, then run
+     `npm run email:test` locally with the same values.
+   - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — optional, enables
+     "Continue with Google" (see [Sign in with Google](#sign-in-with-google)).
    - `CRON_SECRET` — any long random string, checked against the daily
      scheduled-publish cron request (see [Scheduled publishing](#scheduled-publishing)).
-   - `SITE_URL` — your real domain, for the sitemap/RSS/canonical links.
+   - `SITE_URL` — your real domain (no trailing slash). Used for the
+     sitemap/RSS/canonical links **and** baked into share cards and
+     password-reset links, so a wrong value means broken previews and
+     reset emails pointing at the wrong host.
 4. **Push to GitHub and import the repo on [vercel.com](https://vercel.com/new)**
    (or connect it if already imported) — it builds and deploys
    automatically, and every future push redeploys.
@@ -211,27 +249,36 @@ api/
                             JSON 500 instead of Vercel's generic crash page
     upload.js                uploadImageFromDataUrl(): shared avatar/cover/inline-image upload
                             to Vercel Blob, used by both the admin and accounts dispatch files
-  admin/[action].js         Admin login/logout/session, two-factor setup+verify+disable,
-                            recovery email, analytics, and the daily cron-publish-scheduled job —
-                            one dispatch file, kept under the 12-function cap (see Deploying)
+  admin/[action].js         Admin login/logout/session, change/forgot/reset password, two-factor
+                            setup+verify+disable, recovery email, analytics, reader moderation,
+                            and the daily cron-publish-scheduled job — one dispatch file, kept
+                            under the 12-function cap (see Deploying)
   accounts/[action].js      Reader signup/login/logout/session, my-posts/liked-posts/saved-posts,
                             update-profile, change-password, forgot/reset-password
-  inbox/[action].js         Newsletter subscribe/unsubscribe and the reader-feedback form
+  inbox/[action].js         Newsletter subscribe/unsubscribe, the reader-feedback form, and the
+                            Contact-page message form (`contact`)
+  share/[action].js         Social share previews: `og` renders the 1200×630 PNG card (satori +
+                            resvg-wasm, fonts in _lib/og-fonts/), `page` serves index.html with
+                            per-post Open Graph/Twitter tags + JSON-LD for crawlers
   posts/                    index.js (list/create), [slug].js (get/update/delete)
   post-reactions/           [slug].js (like/dislike/rating) — a sibling route, not nested under
                             posts/[slug]/, to avoid a routing collision
   comments/                 index.js (list/create), [id].js (edit/delete), top.js (homepage testimonials)
   comment-reactions/        [id].js (emoji toggle, and comment reporting via the same route's
                             `report` flag — same sibling-route reasoning as post-reactions)
-  chat.js                  Anthropic proxy for the chat widget
-  chat-status.js           Tells the frontend whether ANTHROPIC_API_KEY is set, so the widget can
-                            hide itself instead of showing a chat button that always fails
+  chat.js                  Anthropic proxy for the chat widget (POST); GET reports whether
+                            ANTHROPIC_API_KEY is set, so the widget can hide itself instead of
+                            showing a chat button that always fails
 db/
   schema.sql                Table definitions — see Backend & data model
-vercel.json                 SPA rewrite for client-side routing, plus the daily cron schedule
+vercel.json                 /blog/:slug + /community/:slug → share page, SPA fallback rewrite,
+                            share-function includeFiles (fonts + wasm), daily cron schedule
 .env.example                 Every environment variable the app reads, documented
 scripts/
   migrate.js                One-time (idempotent) schema + seed-data setup — see Deploying
+  admin-reset-password.js   CLI admin password reset (and optional 2FA disable) — see
+                            Admin password recovery
+  vite-api-dev.js           Dev-only Vite plugin that serves api/ locally
   generate-feeds.js        Builds sitemap.xml/rss.xml/robots.txt (live DB, or static fallback)
 src/
   context/
@@ -368,8 +415,10 @@ when no database is attached.
 Two entirely separate login systems, sharing only the HMAC-signing helper
 in `api/_lib/auth.js`:
 
-**Admin** — one login, one password, no accounts-table row.
-`ADMIN_PASSWORD` is checked server-side (`api/admin/[action].js`) against a
+**Admin** — one login, one password, no accounts-table row. The password
+starts as `ADMIN_PASSWORD`; once changed or reset from the site, a scrypt
+hash in `admin_settings` (`admin_password_hash`) takes over (see
+[Admin password recovery](#admin-password-recovery)). It's checked server-side (`api/admin/[action].js`) against a
 constant-time comparison, and success sets an `HttpOnly`, signed session
 cookie (`admin_session`). Every mutating endpoint (create/update/delete a
 post outside a reader's own pending submission, approve/reject) checks that
@@ -387,6 +436,29 @@ articles from any device with a consistent identity, instead of relying on
 the per-browser `visitor_id`/edit-token fallback described in
 [Backend & data model](#backend--data-model) — but none of that requires an
 account; it's an upgrade, not a gate.
+
+### Sign in with Google
+
+Readers can also sign up or log in with Google (`api/_lib/google.js`, a
+plain OpenID Connect code flow — no SDK). The button only appears once
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (the pages ask
+`GET /api/accounts/providers`).
+
+Setup: [Google Cloud console](https://console.cloud.google.com) → APIs &
+Services → OAuth consent screen (External; app name, support email) →
+Credentials → *Create OAuth client ID* → Web application → add an
+**Authorized redirect URI** for each origin you use:
+`https://<your-domain>/api/accounts/google-callback` and
+`http://localhost:5173/api/accounts/google-callback`. Put the ID and secret
+in Vercel (and `.env` for local).
+
+How it behaves: a verified Google email signs into the existing account
+with that email, or creates one (with an unguessable random password — use
+"Forgot password" to add a real one). `state` and `nonce` travel in a
+signed 10-minute cookie and must match on return; the ID token's issuer,
+audience, expiry, nonce and `email_verified` are all checked; the
+post-login redirect only accepts same-site paths. Admin login is
+deliberately **not** Google-enabled — it stays password + optional 2FA.
 
 **Admin/reader view toggle** (admin-only): once logged in as admin, a
 button in the nav reads **Preview as reader** — click it to flip into
@@ -408,22 +480,47 @@ component, shared by both):
 - **Setup**: scan a QR code (generated server-side with the `qrcode`
   package — the secret never touches the client except as that one image)
   into any TOTP authenticator app, confirm a 6-digit code, and you're given
-  8 single-use **backup codes** — the only way back in if you lose the
-  authenticator, since there's no email-based reset for the admin login
-  itself.
+  8 single-use **backup codes** — the way back in if you lose the
+  authenticator. (Lost those too? `npm run admin:reset-password -- --disable-2fa`.)
 - **The TOTP implementation is hand-rolled** (`api/_lib/totp.js`, using
   only `node:crypto` — no dependency) rather than pulled from a package,
   and was verified against the official RFC 6238 test vector before ever
   being wired into login, given how bad a subtle bug here would be (an
   admin lockout).
-- **Recovery email**: an optional email address that gets a heads-up
-  whenever 2FA is turned on or off — useful if that ever happens without
-  you. Sent via the same Resend integration as
+- **Recovery email**: receives admin password-reset links and a heads-up
+  whenever the password or 2FA settings change. Sent via the same Resend integration as
   [Newsletter & transactional email](#newsletter--transactional-email);
   a no-op if Resend isn't configured.
 - Login becomes two steps once 2FA is on: password → short-lived
   "pending 2FA" token → a 6-digit code or a backup code to get the real
   `admin_session` cookie.
+
+## Admin password recovery
+
+Three ways back in, from most to least convenient:
+
+1. **Change it while logged in** — `/admin/security` (or the dashboard's
+   Security tab) → *Change password*. Requires the current password even
+   with a valid session.
+2. **Forgot password** — `/admin/login` → *Forgot your password?* emails a
+   single-use link (valid 30 minutes) to the **recovery email saved under
+   Security** — never to an address typed into the form. The response is
+   identical whether or not one is set, and resends are throttled to one a
+   minute. Needs `RESEND_API_KEY` + `RESEND_FROM_EMAIL`. A reset never signs
+   you in by itself, so 2FA (if on) still applies at the next login.
+3. **Command line** — for when email isn't an option. Anyone holding the
+   production `DATABASE_URL` can already do anything, so this asks for
+   nothing more:
+   ```bash
+   npm run admin:reset-password                  # prompts (hidden) for a new password
+   npm run admin:reset-password -- --disable-2fa # also clears 2FA
+   npm run admin:reset-password -- --use-env     # drop the stored hash, go back to ADMIN_PASSWORD
+   ```
+
+Known limit: sessions are stateless signed cookies, so a password change
+doesn't end sessions that already exist (they expire after 14 days). To
+force everyone out immediately, rotate `ADMIN_SESSION_SECRET` in Vercel —
+that also signs out every reader.
 
 ## Admin dashboard
 
@@ -634,14 +731,25 @@ anymore — all three write to real, shared tables (`feedback`,
   next deploy), falling back to the static seed posts otherwise. Per-page
   `<title>`, meta description, and canonical URL update on every route via
   `useDocumentTitle`/`useMetaDescription`/`useCanonicalUrl`.
-- Open Graph/Twitter Card tags live once, statically, in `index.html`
-  (title, description, and `/og-cover.png`, a 1200×630 image pre-rendered
-  from a small HTML template). Most link-unfurling bots (Slack, X, iMessage,
-  Facebook) don't execute JavaScript, so they only ever see that static
-  homepage preview, not a per-post one — real per-post social previews
-  would need server-side rendering, out of scope here.
-- **Noindexed on purpose**: `/write`, `/admin/login`, and any post that
-  isn't `status: 'published'` get `<meta name="robots" content="noindex,
+- **Per-post social previews.** Link-unfurling bots (Slack, X, LinkedIn,
+  WhatsApp, iMessage) don't run JavaScript, so `vercel.json` rewrites
+  `/blog/:slug` and `/community/:slug` to `/api/share/page`, which returns
+  the normal `index.html` with that post's `<title>`, description,
+  canonical, Open Graph, Twitter and `article:*` tags swapped in — the
+  React app then boots exactly as before. `og:image` points at
+  `/api/share/og?slug=…`, a 1200×630 PNG rendered with satori +
+  `@resvg/resvg-wasm` in the post's cover colours (CDN-cached for a day).
+  Only **published** posts are ever rendered: drafts, pending and unknown
+  slugs get the plain shell and the generic card, so a guessed slug can't
+  leak a title. Every other page keeps the static tags in `index.html`
+  (`/og-cover.png`, made absolute at build time from `SITE_URL`).
+  Check a deploy with the X card validator, LinkedIn Post Inspector or
+  Facebook's sharing debugger.
+- **Structured data**: the share page also injects a schema.org
+  `BlogPosting` JSON-LD block (headline, author, dates, image, keywords,
+  reading time), so search engines can show posts as articles.
+- **Noindexed on purpose**: `/write`, `/admin/*` (login and password
+  recovery), and any post that isn't `status: 'published'` get `<meta name="robots" content="noindex,
   nofollow">` via `useMetaRobots`.
 - `og-cover.png` isn't generated by a build script — it's a pre-rendered
   static asset in `public/`. Regenerate it by hand (screenshot a matching
@@ -665,8 +773,8 @@ The chat button in the bottom-right corner (`src/components/ChatWidget.jsx`)
 talks to Claude (Anthropic) through a small serverless proxy at
 `api/chat.js`.
 
-**Graceful hiding when unconfigured**: on mount, the widget calls
-`api/chat-status.js`, which reports whether `ANTHROPIC_API_KEY` is set
+**Graceful hiding when unconfigured**: on mount, the widget sends a
+`GET /api/chat`, which reports whether `ANTHROPIC_API_KEY` is set
 (without exposing the key itself). If it isn't — or the endpoint is
 unreachable — the widget renders nothing at all rather than showing a chat
 button that always fails. Set `ANTHROPIC_API_KEY` in the Vercel project's

@@ -80,3 +80,8 @@ export async function uploadAdminAvatar(file) {
   const data = await api.post('/api/admin/avatar', { image })
   return data.avatarUrl
 }
+
+/** Changes the admin password (needs the current one, even when signed in). */
+export function changeAdminPassword(currentPassword, newPassword) {
+  return api.post('/api/admin/change-password', { currentPassword, newPassword })
+}

@@ -103,7 +103,7 @@ async function handler(req, res) {
         const parentAccount = await getAccountById(parent.accountId)
         if (parentAccount) {
           await sendCommentReplyNotification(parentAccount.email, {
-            replierName: trimmedName,
+            replierName: finalName,
             commentText: trimmedText,
             postTitle: post.title,
             postUrl: `${getSiteUrl()}/blog/${post.slug}`,

@@ -14,3 +14,10 @@ export function withErrorHandling(handler) {
     }
   }
 }
+
+// Request bodies/queries are untrusted JSON, so every free-text field is
+// type-checked before use — this is that check: the trimmed string, or ''
+// for anything that isn't a string (missing, null, a number, an object...).
+export function trimmedString(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}

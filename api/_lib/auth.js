@@ -15,7 +15,9 @@ function getSecret() {
   return secret
 }
 
-function sign(payload) {
+// Also used by email.js to sign unsubscribe links, so there's only one
+// place that knows which secret backs every HMAC on the server.
+export function sign(payload) {
   return crypto.createHmac('sha256', getSecret()).update(payload).digest('hex')
 }
 
@@ -56,7 +58,7 @@ export function createSessionToken() {
   return createToken('admin', 'admin')
 }
 
-export function verifySessionToken(token) {
+function verifySessionToken(token) {
   return verifyToken(token, 'admin') === 'admin'
 }
 
@@ -78,11 +80,11 @@ export function createReaderSessionToken(accountId) {
 }
 
 // Returns the account id, or null if there's no valid reader session.
-export function verifyReaderSessionToken(token) {
+function verifyReaderSessionToken(token) {
   return verifyToken(token, 'reader')
 }
 
-export function parseCookies(header) {
+function parseCookies(header) {
   const cookies = {}
   if (!header) return cookies
   header.split(';').forEach((part) => {
@@ -147,6 +149,15 @@ export function requireAdmin(req, res) {
     return false
   }
   return true
+}
+
+// The reader-session counterpart to requireAdmin: returns the signed-in
+// account id, or sends a 401 with `message` and returns null — so callers
+// can just `if (!accountId) return`.
+export function requireReader(req, res, message) {
+  const accountId = getReaderAccountId(req)
+  if (!accountId) res.status(401).json({ error: message })
+  return accountId
 }
 
 export function safeEqual(a, b) {

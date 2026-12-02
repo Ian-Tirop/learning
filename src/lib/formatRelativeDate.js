@@ -1,3 +1,5 @@
+import { formatDate } from './formatDate'
+
 const DAY = 1000 * 60 * 60 * 24
 
 export function formatRelativeDate(dateStr) {
@@ -8,9 +10,5 @@ export function formatRelativeDate(dateStr) {
   if (diffDays === 1) return 'Yesterday'
   if (diffDays < 7) return `${diffDays} days ago`
 
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
+  return formatDate(dateStr)
 }

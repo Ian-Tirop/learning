@@ -7,6 +7,8 @@ import { SkeletonPostCard } from '../components/Skeleton'
 import { Newsletter } from '../components/Newsletter'
 import { Reveal } from '../components/Reveal'
 import { TestimonialCarousel } from '../components/TestimonialCarousel'
+import { StatValue } from '../components/StatValue'
+import portrait from '../assets/ian-tirop.jpg'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaDescription } from '../hooks/useMetaDescription'
 import { useCanonicalUrl } from '../hooks/useCanonicalUrl'
@@ -45,9 +47,20 @@ export function Home() {
     }
   }, [])
 
-  const latest = posts.slice(0, 3)
+  const latest = posts.slice(0, 4)
+  const [featured, ...recent] = latest
   const favorites = getMostLiked(posts, 3, latest)
-  const topTags = getTagCounts(posts).slice(0, 6)
+  const tagCounts = getTagCounts(posts)
+  const topTags = tagCounts.slice(0, 6)
+  const stats = [
+    { label: 'Posts published', value: posts.length },
+    { label: 'Topics covered', value: tagCounts.length },
+    { label: 'Minutes of reading', value: posts.reduce((sum, post) => sum + (post.readingTime || 0), 0) },
+    {
+      label: 'Community writers',
+      value: new Set(posts.map((post) => post.submittedByName).filter(Boolean)).size,
+    },
+  ]
 
   return (
     <>
@@ -131,39 +144,98 @@ export default function IanTirop() {
         </Link>
       </Reveal>
 
+      {!loading && posts.length > 0 && (
+        <Reveal as="section" className="container home-stats" aria-label="The blog in numbers">
+          <dl className="home-stats-grid">
+            {stats.map((stat) => (
+              <div key={stat.label} className="home-stat">
+                <dt>{stat.label}</dt>
+                <dd>
+                  <StatValue value={stat.value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Reveal>
+      )}
+
       <Reveal as="section" className="container latest-section">
         <div className="section-heading">
           <p className="eyebrow">Latest</p>
           <h2>Recent posts</h2>
         </div>
 
-        <div className="post-grid">
-          {loading &&
-            [0, 1, 2].map((i) => <SkeletonPostCard key={i} />)}
-          {!loading && latest.map((post, index) => (
-            <Reveal as="div" key={post.slug} delay={index * 90}>
-              <Link to={getPostPath(post)} className="card post-card">
-                <PostCover cover={post.cover} size="card" />
-                <div className="post-card-body">
-                  <p className="post-date">
-                    {index === 0 && isRecent(post.date) && <span className="new-badge">New</span>}
-                    {formatDate(post.date)}
-                    {' · '}
-                    {post.readingTime} min read
-                  </p>
-                  <h3>{post.title}</h3>
-                  <p className="post-excerpt">{post.excerpt}</p>
-                  <span className="read-more">
-                    Read post
-                    <svg className="icon" role="presentation" aria-hidden="true">
-                      <use href="/icons.svg#arrow-icon"></use>
-                    </svg>
-                  </span>
-                </div>
-              </Link>
-            </Reveal>
-          ))}
-        </div>
+        {loading && (
+          <div className="post-grid">
+            {[0, 1, 2].map((i) => (
+              <SkeletonPostCard key={i} />
+            ))}
+          </div>
+        )}
+
+        {!loading && featured && (
+          <Reveal as="div">
+            <Link to={getPostPath(featured)} className="card featured-card">
+              <PostCover cover={featured.cover} size="card" fallbackSeed={featured.slug} tags={featured.tags} />
+              <div className="featured-card-body">
+                <p className="post-date">
+                  {isRecent(featured.date) ? (
+                    <span className="new-badge">New</span>
+                  ) : (
+                    <span className="featured-label">Featured</span>
+                  )}
+                  {formatDate(featured.date)}
+                  {' · '}
+                  {featured.readingTime} min read
+                </p>
+                <h3>{featured.title}</h3>
+                <p className="post-excerpt">{featured.excerpt}</p>
+                {featured.tags.length > 0 && (
+                  <div className="featured-tags">
+                    {featured.tags.map((tag) => (
+                      <span key={tag} className="tag">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <span className="read-more">
+                  Read post
+                  <svg className="icon" role="presentation" aria-hidden="true">
+                    <use href="/icons.svg#arrow-icon"></use>
+                  </svg>
+                </span>
+              </div>
+            </Link>
+          </Reveal>
+        )}
+
+        {!loading && recent.length > 0 && (
+          <div className="post-grid">
+            {recent.map((post, index) => (
+              <Reveal as="div" key={post.slug} delay={index * 90}>
+                <Link to={getPostPath(post)} className="card post-card">
+                  <PostCover cover={post.cover} size="card" fallbackSeed={post.slug} tags={post.tags} />
+                  <div className="post-card-body">
+                    <p className="post-date">
+                      {formatDate(post.date)}
+                      {' · '}
+                      {post.readingTime} min read
+                    </p>
+                    <h3>{post.title}</h3>
+                    <p className="post-excerpt">{post.excerpt}</p>
+                    <span className="read-more">
+                      Read post
+                      <svg className="icon" role="presentation" aria-hidden="true">
+                        <use href="/icons.svg#arrow-icon"></use>
+                      </svg>
+                    </span>
+                  </div>
+                </Link>
+              </Reveal>
+            ))}
+          </div>
+        )}
 
         <Link to="/blog" className="view-all">
           View all posts
@@ -185,7 +257,7 @@ export default function IanTirop() {
               <Reveal as="li" key={post.slug} delay={index * 80}>
                 <Link to={getPostPath(post)} className="favorite-row">
                   <span className="favorite-rank">{index + 1}</span>
-                  <PostCover cover={post.cover} size="thumb" />
+                  <PostCover cover={post.cover} size="thumb" fallbackSeed={post.slug} tags={post.tags} />
                   <div className="favorite-main">
                     <h3>{post.title}</h3>
                     <p>{post.excerpt}</p>
@@ -216,9 +288,14 @@ export default function IanTirop() {
 
       <Reveal as="section" className="container author-section">
         <div className="author-spotlight">
-          <div className="author-spotlight-avatar" aria-hidden="true">
-            IT
-          </div>
+          <img
+            className="author-spotlight-photo"
+            src={portrait}
+            alt=""
+            width="718"
+            height="879"
+            loading="lazy"
+          />
           <div>
             <p className="eyebrow">Who&apos;s writing</p>
             <h2>Meet Ian Tirop</h2>

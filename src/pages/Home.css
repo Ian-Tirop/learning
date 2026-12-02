@@ -284,7 +284,10 @@
   border: 1px solid var(--border);
   background: var(--code-bg);
   box-shadow: var(--shadow-lift);
-  overflow: hidden;
+  /* Visible, not hidden: the .hero-chip tags are positioned to straddle
+     the window's top/bottom edge and were being sliced in half. Nothing
+     inside paints a background that needs clipping to the radius. */
+  overflow: visible;
   transform: rotate(-2deg);
 
   @media (prefers-reduced-motion: no-preference) {
@@ -335,7 +338,9 @@
   overflow-x: auto;
 
   code {
+    font-size: inherit;
     background: none;
+    border: 0;
     padding: 0;
   }
 }
@@ -654,17 +659,17 @@
   }
 }
 
-.author-spotlight-avatar {
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
+.author-spotlight-photo {
+  width: 112px;
+  height: 112px;
   flex-shrink: 0;
-  border-radius: 24px;
-  color: #fff;
-  font-size: 28px;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  object-fit: cover;
+  object-position: 50% 30%;
+  border-radius: 28px;
+  border: 3px solid transparent;
+  background:
+    linear-gradient(var(--code-bg), var(--code-bg)) padding-box,
+    linear-gradient(135deg, var(--accent), var(--accent-2), var(--accent-3)) border-box;
   box-shadow: var(--glow-shadow);
 }
 
@@ -677,5 +682,161 @@
 
   .author-spotlight p {
     max-width: none;
+  }
+}
+
+/* ---------- The blog in numbers ---------- */
+
+.home-stats.container {
+  padding-bottom: 56px;
+}
+
+.home-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--social-bg);
+  overflow: hidden;
+
+  @media (max-width: 720px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* dt comes first in the markup for screen readers ("Posts published: 12"),
+   but the number reads better on top visually. */
+.home-stat {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 12px;
+  text-align: center;
+
+  & + & {
+    border-left: 1px solid var(--border);
+  }
+
+  @media (max-width: 720px) {
+    &:nth-child(3) {
+      border-left: none;
+    }
+
+    &:nth-child(n + 3) {
+      border-top: 1px solid var(--border);
+    }
+  }
+
+  dt {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  .stat-value {
+    font-family: var(--heading);
+    font-size: clamp(30px, 24px + 1.6vw, 42px);
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(120deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* ---------- Featured post ---------- */
+
+.featured-card.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  padding: 0;
+  margin-bottom: 20px;
+
+  .post-cover-card {
+    height: 100%;
+    min-height: 320px;
+    border-radius: 0;
+  }
+
+  .post-cover-icon {
+    width: 72px;
+    height: 72px;
+  }
+
+  &:hover .post-cover-icon {
+    transform: scale(1.08) rotate(-4deg);
+  }
+
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+
+    .post-cover-card {
+      min-height: 200px;
+    }
+  }
+}
+
+.featured-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: clamp(24px, 4vw, 44px);
+
+  h3 {
+    font-size: clamp(24px, 20px + 1vw, 32px);
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  .post-excerpt {
+    flex-grow: 0;
+    font-size: 16px;
+  }
+}
+
+.featured-label {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-bg);
+  vertical-align: middle;
+}
+
+.featured-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Covers on every card drift up slightly on hover so the whole card feels
+   like one object being lifted, not just its border. */
+.post-card .post-cover-icon {
+  transition: transform 0.5s var(--ease);
+}
+
+.post-card:hover .post-cover-icon {
+  transform: scale(1.1) rotate(-4deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .featured-card:hover .post-cover-icon,
+  .post-card:hover .post-cover-icon {
+    transform: none;
   }
 }
