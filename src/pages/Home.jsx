@@ -13,11 +13,37 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useMetaDescription } from '../hooks/useMetaDescription'
 import { useCanonicalUrl } from '../hooks/useCanonicalUrl'
 import { formatDate } from '../lib/formatDate'
+import { formatRelativeDate } from '../lib/formatRelativeDate'
 import { getMostLiked } from '../lib/postRanking'
 import { getTagCounts } from '../lib/tagCounts'
 import { isRecent } from '../lib/isRecent'
 import { getPostPath } from '../lib/postUrl'
 import './Home.css'
+
+// Small uppercase topic label above a headline, as on news front pages.
+function Kicker({ post, badge }) {
+  return (
+    <span className="kicker">
+      {badge && <span className="new-badge">{badge}</span>}
+      {post.tags[0] || (post.submittedByName ? 'community' : 'notes')}
+      {post.submittedByName && <span className="kicker-community"> · Community</span>}
+    </span>
+  )
+}
+
+function Byline({ post, relative = false }) {
+  return (
+    <span className="byline">
+      <span className="byline-author">{post.submittedByName || 'Ian Tirop'}</span>
+      <span aria-hidden="true"> · </span>
+      <time dateTime={new Date(post.date).toISOString().slice(0, 10)}>
+        {relative ? formatRelativeDate(post.date) : formatDate(post.date)}
+      </time>
+      <span aria-hidden="true"> · </span>
+      {post.readingTime} min read
+    </span>
+  )
+}
 
 export function Home() {
   useDocumentTitle('Ian Tirop — Blog')
@@ -47,9 +73,12 @@ export function Home() {
     }
   }, [])
 
-  const latest = posts.slice(0, 4)
-  const [featured, ...recent] = latest
-  const favorites = getMostLiked(posts, 3, latest)
+  // Verge-style front page: a lead story, three secondary stories, then a
+  // chronological river of everything after them.
+  const [lead, ...rest] = posts
+  const secondary = rest.slice(0, 3)
+  const river = rest.slice(3, 9)
+  const popular = getMostLiked(posts, 5)
   const tagCounts = getTagCounts(posts)
   const topTags = tagCounts.slice(0, 6)
   const stats = [
@@ -159,10 +188,12 @@ export default function IanTirop() {
         </Reveal>
       )}
 
-      <Reveal as="section" className="container latest-section">
-        <div className="section-heading">
-          <p className="eyebrow">Latest</p>
-          <h2>Recent posts</h2>
+      <Reveal as="section" className="container top-stories" aria-labelledby="top-stories-heading">
+        <div className="section-bar">
+          <h2 id="top-stories-heading">Top stories</h2>
+          <Link to="/blog" className="section-bar-link">
+            All posts <span aria-hidden="true">→</span>
+          </Link>
         </div>
 
         {loading && (
@@ -173,105 +204,92 @@ export default function IanTirop() {
           </div>
         )}
 
-        {!loading && featured && (
-          <Reveal as="div">
-            <Link to={getPostPath(featured)} className="card featured-card">
-              <PostCover cover={featured.cover} size="card" fallbackSeed={featured.slug} tags={featured.tags} />
-              <div className="featured-card-body">
-                <p className="post-date">
-                  {isRecent(featured.date) ? (
-                    <span className="new-badge">New</span>
-                  ) : (
-                    <span className="featured-label">Featured</span>
-                  )}
-                  {formatDate(featured.date)}
-                  {' · '}
-                  {featured.readingTime} min read
-                </p>
-                <h3>{featured.title}</h3>
-                <p className="post-excerpt">{featured.excerpt}</p>
-                {featured.tags.length > 0 && (
-                  <div className="featured-tags">
-                    {featured.tags.map((tag) => (
-                      <span key={tag} className="tag">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <span className="read-more">
-                  Read post
-                  <svg className="icon" role="presentation" aria-hidden="true">
-                    <use href="/icons.svg#arrow-icon"></use>
-                  </svg>
-                </span>
+        {!loading && lead && (
+          <div className="top-stories-grid">
+            <Link to={getPostPath(lead)} className="lead-story">
+              <PostCover cover={lead.cover} size="card" fallbackSeed={lead.slug} tags={lead.tags} />
+              <div className="lead-story-body">
+                <Kicker post={lead} badge={isRecent(lead.date) ? 'New' : null} />
+                <h3>{lead.title}</h3>
+                <p className="post-excerpt">{lead.excerpt}</p>
+                <Byline post={lead} />
               </div>
             </Link>
-          </Reveal>
+
+            <aside className="popular-rail" aria-labelledby="popular-heading">
+              <h3 id="popular-heading" className="rail-title">
+                Most popular
+              </h3>
+              <ol>
+                {popular.map((post, index) => (
+                  <li key={post.slug}>
+                    <Link to={getPostPath(post)} className="popular-item">
+                      <span className="popular-rank" aria-hidden="true">
+                        {index + 1}
+                      </span>
+                      <span className="popular-main">
+                        <Kicker post={post} />
+                        <span className="popular-title">{post.title}</span>
+                        <span className="popular-meta">
+                          {post.seed.likes} likes · {post.readingTime} min read
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </aside>
+          </div>
         )}
 
-        {!loading && recent.length > 0 && (
+        {!loading && secondary.length > 0 && (
           <div className="post-grid">
-            {recent.map((post, index) => (
+            {secondary.map((post, index) => (
               <Reveal as="div" key={post.slug} delay={index * 90}>
                 <Link to={getPostPath(post)} className="card post-card">
                   <PostCover cover={post.cover} size="card" fallbackSeed={post.slug} tags={post.tags} />
                   <div className="post-card-body">
-                    <p className="post-date">
-                      {formatDate(post.date)}
-                      {' · '}
-                      {post.readingTime} min read
-                    </p>
+                    <Kicker post={post} />
                     <h3>{post.title}</h3>
                     <p className="post-excerpt">{post.excerpt}</p>
-                    <span className="read-more">
-                      Read post
-                      <svg className="icon" role="presentation" aria-hidden="true">
-                        <use href="/icons.svg#arrow-icon"></use>
-                      </svg>
-                    </span>
+                    <Byline post={post} />
                   </div>
                 </Link>
               </Reveal>
             ))}
           </div>
         )}
-
-        <Link to="/blog" className="view-all">
-          View all posts
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#arrow-icon"></use>
-          </svg>
-        </Link>
       </Reveal>
 
-      {favorites.length > 0 && (
-        <Reveal as="section" className="container favorites-section">
-          <div className="section-heading">
-            <p className="eyebrow">Reader favorites</p>
-            <h2>Most liked posts</h2>
+      {!loading && river.length > 0 && (
+        <Reveal as="section" className="container latest-river" aria-labelledby="latest-heading">
+          <div className="section-bar">
+            <h2 id="latest-heading">The latest</h2>
+            <Link to="/archive" className="section-bar-link">
+              Archive <span aria-hidden="true">→</span>
+            </Link>
           </div>
-
-          <ul className="favorite-list">
-            {favorites.map((post, index) => (
-              <Reveal as="li" key={post.slug} delay={index * 80}>
-                <Link to={getPostPath(post)} className="favorite-row">
-                  <span className="favorite-rank">{index + 1}</span>
-                  <PostCover cover={post.cover} size="thumb" fallbackSeed={post.slug} tags={post.tags} />
-                  <div className="favorite-main">
+          <ol className="river">
+            {river.map((post) => (
+              <li key={post.slug}>
+                <Link to={getPostPath(post)} className="river-item">
+                  <div className="river-main">
+                    <Kicker post={post} />
                     <h3>{post.title}</h3>
-                    <p>{post.excerpt}</p>
+                    <p className="river-excerpt">{post.excerpt}</p>
+                    <Byline post={post} relative />
                   </div>
-                  <span className="favorite-likes">
-                    <svg className="icon" role="presentation" aria-hidden="true">
-                      <use href="/icons.svg#thumb-up-icon"></use>
-                    </svg>
-                    {post.seed.likes}
-                  </span>
+                  <PostCover cover={post.cover} size="thumb" fallbackSeed={post.slug} tags={post.tags} />
                 </Link>
-              </Reveal>
+              </li>
             ))}
-          </ul>
+          </ol>
+          <Link to="/blog" className="view-all">
+            View all posts
+            <svg className="icon" role="presentation" aria-hidden="true">
+              <use href="/icons.svg#arrow-icon"></use>
+            </svg>
+          </Link>
         </Reveal>
       )}
 

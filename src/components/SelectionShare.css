@@ -1,0 +1,80 @@
+.selection-share {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--text-h);
+  box-shadow: var(--shadow-lift);
+  transform: translateX(-50%);
+  animation: selection-share-in 0.16s var(--ease);
+
+  a,
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--bg);
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, var(--bg) 16%, transparent);
+    }
+  }
+
+  .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--bg);
+  }
+
+  /* The X glyph is a dark-on-light sprite; on this inverted pill it needs
+     the opposite of the usual dark-mode inversion. */
+  .invertable {
+    filter: invert(1);
+
+    :root[data-theme='dark'] & {
+      filter: none;
+    }
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -5px;
+    width: 10px;
+    height: 10px;
+    background: var(--text-h);
+    transform: translateX(-50%) rotate(45deg);
+    z-index: -1;
+  }
+}
+
+@keyframes selection-share-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-share {
+    animation: none;
+  }
+}
+
+@media print {
+  .selection-share {
+    display: none;
+  }
+}

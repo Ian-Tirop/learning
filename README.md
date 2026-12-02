@@ -116,7 +116,20 @@ database, real accounts, and real email — see
   grounded in the live post content — shows up automatically once
   `ANTHROPIC_API_KEY` is configured, and stays hidden otherwise. See
   [AI chat widget](#ai-chat-widget).
-- **Magazine layouts**: a large featured post on the home page and at the
+- **News-style front page** (inspired by The Verge): a *Top stories* block
+  — big lead story beside a ranked *Most popular* rail — then three
+  secondary stories and *The latest*, a chronological river with uppercase
+  topic kickers, bylines and relative dates.
+- **Reader display settings**: an "Aa Display" menu on every article for
+  text size (S–XL), sans/serif typeface and narrow/wide column, remembered
+  per browser (`src/components/ReaderSettings.jsx`).
+- **Highlight to share**: select a passage in an article to share it on X
+  or copy it as a quote with the title and link (`SelectionShare.jsx`).
+- **Follow topics**: follow tags from the Topics page or any filtered
+  list; followed topics get a *For you* filter on Blog/Community
+  (`?feed=following`, stored per browser — no account needed).
+- **Keyboard**: `/` or ⌘K / Ctrl+K opens search from anywhere.
+- **Magazine layouts**: a featured post at the
   top of the unfiltered Blog/Community lists, a "the blog in numbers" strip
   (posts, topics, minutes of reading, community writers — all computed from
   live data), and a gradient drop cap on each article's opening paragraph.

@@ -187,7 +187,8 @@
 
 .prose {
   text-align: left;
-  font-size: clamp(16.5px, 15px + 0.25vw, 18px);
+  /* --reader-scale comes from the article's "Aa" display menu. */
+  font-size: calc(clamp(16.5px, 15px + 0.25vw, 18px) * var(--reader-scale, 1));
   line-height: 1.72;
   color: var(--prose-text);
   overflow-wrap: break-word;

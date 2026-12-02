@@ -26,6 +26,17 @@ export function NavSearch() {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault()
         setOpen((o) => !o)
+        return
+      }
+      // "/" also opens search (as on GitHub, YouTube…) — but never while
+      // the reader is typing into a field, where "/" is just a character.
+      const target = event.target
+      const typing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault()
+        setOpen(true)
       }
     }
     window.addEventListener('keydown', handleGlobalKeyDown)

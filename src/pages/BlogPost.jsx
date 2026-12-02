@@ -29,6 +29,8 @@ import { ListenButton } from '../components/ListenButton'
 import { UpNext } from '../components/UpNext'
 import { MarkAsRead } from '../components/MarkAsRead'
 import { ReadingMeter } from '../components/ReadingMeter'
+import { ReaderSettings } from '../components/ReaderSettings'
+import { SelectionShare } from '../components/SelectionShare'
 import { formatDate } from '../lib/formatDate'
 import './BlogPost.css'
 import portrait from '../assets/ian-tirop.jpg'
@@ -210,7 +212,10 @@ function BlogPostView({ slug }) {
           {post.readingTime} min read
           {post.submittedByName && ` · submitted by ${post.submittedByName}`}
         </p>
-        <ListenButton post={post} />
+        <div className="post-header-tools">
+          <ListenButton post={post} />
+          <ReaderSettings />
+        </div>
         {(effectiveIsAdmin || canEditAsOwner) && post.status !== 'published' && (
           <Link
             to={canEditAsOwner ? `/submit/edit/${post.slug}?token=${token}` : `/write/${post.slug}`}
@@ -253,6 +258,9 @@ function BlogPostView({ slug }) {
         />
       </div>
       {isPublished && <MarkAsRead slug={post.slug} />}
+      {isPublished && (
+        <SelectionShare title={post.title} url={`${window.location.origin}${getPostPath(post)}`} />
+      )}
 
       {post.link && (
         <a

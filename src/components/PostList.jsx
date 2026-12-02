@@ -14,10 +14,15 @@ import { isRecent } from '../lib/isRecent'
 import { getPostPath } from '../lib/postUrl'
 import { useReadingHistory } from '../hooks/useReadingHistory'
 import { ReadingMeter } from './ReadingMeter'
+import { useFollowedTopics } from '../hooks/useFollowedTopics'
 
 export function PostList({ posts, loading, emptyMessage }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTag = searchParams.get('tag')
+  const { topics: followed, isFollowing, toggle: toggleFollow } = useFollowedTopics()
+  // "For you" = posts in any followed topic. Ignored if nothing's followed
+  // (e.g. a shared ?feed=following link opened in a fresh browser).
+  const forYou = searchParams.get('feed') === 'following' && followed.length > 0
   const [query, setQuery] = useState(() => searchParams.get('q') || '')
   const { isRead } = useReadingHistory(posts)
 
@@ -25,6 +30,14 @@ export function PostList({ posts, loading, emptyMessage }) {
     const next = new URLSearchParams(searchParams)
     if (tag) next.set('tag', tag)
     else next.delete('tag')
+    next.delete('feed')
+    setSearchParams(next, { replace: true })
+  }
+
+  const showForYou = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('tag')
+    next.set('feed', 'following')
     setSearchParams(next, { replace: true })
   }
 
@@ -37,12 +50,16 @@ export function PostList({ posts, loading, emptyMessage }) {
   }
 
   const tags = [...new Set(posts.flatMap((post) => post.tags))].sort()
-  const taggedPosts = activeTag ? posts.filter((post) => post.tags.includes(activeTag)) : posts
+  const taggedPosts = forYou
+    ? posts.filter((post) => post.tags.some((tag) => followed.includes(tag)))
+    : activeTag
+      ? posts.filter((post) => post.tags.includes(activeTag))
+      : posts
   const normalizedQuery = query.trim().toLowerCase()
   const visiblePosts = normalizedQuery ? searchPosts(taggedPosts, query) : taggedPosts
   // Only the unfiltered list leads with a big featured row — once a reader
   // is searching or filtering, every result should look equally weighted.
-  const featureFirst = !activeTag && !normalizedQuery
+  const featureFirst = !activeTag && !forYou && !normalizedQuery
 
   return (
     <>
@@ -63,9 +80,18 @@ export function PostList({ posts, loading, emptyMessage }) {
 
       {tags.length > 0 && (
         <div className="tag-filter">
+          {followed.length > 0 && (
+            <button
+              type="button"
+              className={`tag-btn tag-btn-for-you${forYou ? ' active' : ''}`}
+              onClick={showForYou}
+            >
+              For you
+            </button>
+          )}
           <button
             type="button"
-            className={`tag-btn${activeTag === null ? ' active' : ''}`}
+            className={`tag-btn${activeTag === null && !forYou ? ' active' : ''}`}
             onClick={() => setActiveTag(null)}
           >
             All
@@ -80,6 +106,26 @@ export function PostList({ posts, loading, emptyMessage }) {
               {tag}
             </button>
           ))}
+        </div>
+      )}
+
+      {(activeTag || forYou) && (
+        <div className="topic-follow-bar">
+          {forYou ? (
+            <p>
+              Posts in the {followed.length} topic{followed.length === 1 ? '' : 's'} you follow ·{' '}
+              <Link to="/topics">Manage topics</Link>
+            </p>
+          ) : (
+            <button
+              type="button"
+              className={`btn btn-ghost topic-follow-btn${isFollowing(activeTag) ? ' following' : ''}`}
+              aria-pressed={isFollowing(activeTag)}
+              onClick={() => toggleFollow(activeTag)}
+            >
+              {isFollowing(activeTag) ? `Following #${activeTag}` : `Follow #${activeTag}`}
+            </button>
+          )}
         </div>
       )}
 

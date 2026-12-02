@@ -473,3 +473,26 @@
     justify-content: flex-start;
   }
 }
+
+/* Reader display settings (src/components/ReaderSettings.jsx). */
+:root[data-reader-font='serif'] .post-page .prose {
+  font-family: var(--heading);
+  font-size: calc(clamp(17px, 15.5px + 0.3vw, 19px) * var(--reader-scale, 1));
+  line-height: 1.68;
+}
+
+:root[data-reader-width='wide'] .post-page.container {
+  max-width: 880px;
+}
+
+.post-header-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+
+  .listen-button-wrap {
+    margin: 0;
+  }
+}
