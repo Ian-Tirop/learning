@@ -1,4 +1,11 @@
-import { getPostBySlug, updatePostRow, deletePostRow, getAuthorInfo, stripPrivatePostFields } from '../_lib/db.js'
+import {
+  getPostBySlug,
+  getPostEditToken,
+  updatePostRow,
+  deletePostRow,
+  getAuthorInfo,
+  stripPrivatePostFields,
+} from '../_lib/db.js'
 import { isAdminRequest, requireAdmin, safeEqual, getReaderAccountId } from '../_lib/auth.js'
 import { sendNewsletterForPost, sendSubmissionStatusEmail } from '../_lib/email.js'
 import { withErrorHandling } from '../_lib/http.js'
@@ -44,7 +51,8 @@ async function handler(req, res) {
     }
 
     const token = req.query?.token || req.body?.token
-    if (token && post.editToken && safeEqual(token, post.editToken)) {
+    const editToken = token ? await getPostEditToken(slug) : null
+    if (token && editToken && safeEqual(token, editToken)) {
       res.status(200).json({ post })
       return
     }
@@ -112,8 +120,8 @@ async function handler(req, res) {
     // it doesn't get the extra trust of editing after review).
     const readerAccountId = getReaderAccountId(req)
     const ownsViaAccount = Boolean(readerAccountId) && readerAccountId === post.authorAccountId
-    const ownsViaToken =
-      post.status === 'pending' && body.token && post.editToken && safeEqual(body.token, post.editToken)
+    const editToken = post.status === 'pending' && body.token ? await getPostEditToken(slug) : null
+    const ownsViaToken = Boolean(editToken) && typeof body.token === 'string' && safeEqual(body.token, editToken)
 
     if (!ownsViaAccount && !ownsViaToken) {
       if (post.status !== 'pending') {

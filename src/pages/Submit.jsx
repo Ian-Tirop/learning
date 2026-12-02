@@ -11,6 +11,8 @@ import { useMetaRobots } from '../hooks/useMetaRobots'
 import { useExistingPost } from '../hooks/useExistingPost'
 import { useReadingTimeInput } from '../hooks/useReadingTimeInput'
 import { BODY_PLACEHOLDER, CoverPicker, InsertImageButton, ReadingTimeField } from './write/EditorFields'
+import { FormatToolbar, SubmissionChecklist, SubmissionPreview } from './write/SubmitAssist'
+import { clearDraft, readDraft, saveDraft } from '../lib/submitDraft'
 import './write/Write.css'
 import './Submit.css'
 
@@ -37,17 +39,22 @@ export function Submit() {
   const editableByAccount = Boolean(account) && Boolean(existing?.authorAccountId) && account.id === existing.authorAccountId
   const canEditExisting = editableByToken || editableByAccount
 
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [title, setTitle] = useState('')
-  const [excerpt, setExcerpt] = useState('')
-  const [tagsInput, setTagsInput] = useState('')
-  const [bodyText, setBodyText] = useState('')
-  const [linkHref, setLinkHref] = useState('')
+  // A new submission picks up where the writer left off in this browser;
+  // editing an existing post always starts from the server copy instead.
+  const [restoredDraft, setRestoredDraft] = useState(() => (isEdit ? null : readDraft()))
+  const draft = restoredDraft || {}
+  const [name, setName] = useState(draft.name || '')
+  const [email, setEmail] = useState(draft.email || '')
+  const [title, setTitle] = useState(draft.title || '')
+  const [excerpt, setExcerpt] = useState(draft.excerpt || '')
+  const [tagsInput, setTagsInput] = useState(draft.tagsInput || '')
+  const [bodyText, setBodyText] = useState(draft.bodyText || '')
+  const [linkHref, setLinkHref] = useState(draft.linkHref || '')
+  const [bodyView, setBodyView] = useState('write')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState(null)
-  const [cover, setCover] = useState(() => randomCover())
+  const [cover, setCover] = useState(() => draft.cover || randomCover())
   const readingTime = useReadingTimeInput()
   const bodyTextareaRef = useRef(null)
 
@@ -65,6 +72,30 @@ export function Submit() {
     // clobber the writer's edits) on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing])
+
+  // Autosave (new submissions only), debounced so typing doesn't hammer
+  // localStorage on every keystroke.
+  useEffect(() => {
+    if (isEdit || result) return undefined
+    const timer = setTimeout(
+      () => saveDraft({ name, email, title, excerpt, tagsInput, bodyText, linkHref, cover }),
+      600,
+    )
+    return () => clearTimeout(timer)
+  }, [isEdit, result, name, email, title, excerpt, tagsInput, bodyText, linkHref, cover])
+
+  const discardDraft = () => {
+    clearDraft()
+    setRestoredDraft(null)
+    setName('')
+    setEmail('')
+    setTitle('')
+    setExcerpt('')
+    setTagsInput('')
+    setBodyText('')
+    setLinkHref('')
+    setCover(randomCover())
+  }
 
   const [submissions, setSubmissions] = useState(getMySubmissions)
 
@@ -119,6 +150,7 @@ export function Submit() {
         if (!account) {
           addMySubmission(data.post.slug, data.editToken, payload.title)
         }
+        clearDraft()
         setResult({ slug: data.post.slug, token: data.editToken })
       }
     } catch (err) {
@@ -225,6 +257,17 @@ export function Submit() {
 
       {error && <p className="comment-error write-error">{error}</p>}
 
+      {restoredDraft && (
+        <p className="draft-banner" role="status">
+          Draft restored from{' '}
+          {new Date(restoredDraft.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
+          Your work saves automatically in this browser.
+          <button type="button" onClick={discardDraft}>
+            Discard draft
+          </button>
+        </p>
+      )}
+
       <form className="write-form" onSubmit={handleSubmit}>
         {!isEdit && account && (
           <p className="write-intro">
@@ -297,23 +340,57 @@ export function Submit() {
             <label>, and labels can't nest. */}
         <div className="field">
           <span>Body</span>
-          <div className="body-tabs">
-            <InsertImageButton
-              bodyText={bodyText}
-              textareaRef={bodyTextareaRef}
-              onChange={setBodyText}
-              onError={setError}
-            />
+          <div className="body-tabs submit-body-tabs">
+            <div className="view-toggle" role="tablist" aria-label="Editor view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bodyView === 'write'}
+                onClick={() => setBodyView('write')}
+              >
+                Write
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={bodyView === 'preview'}
+                onClick={() => setBodyView('preview')}
+              >
+                Preview
+              </button>
+            </div>
+            {bodyView === 'write' && (
+              <>
+                <FormatToolbar textareaRef={bodyTextareaRef} value={bodyText} onChange={setBodyText} />
+                <InsertImageButton
+                  bodyText={bodyText}
+                  textareaRef={bodyTextareaRef}
+                  onChange={setBodyText}
+                  onError={setError}
+                />
+              </>
+            )}
           </div>
-          <textarea
-            ref={bodyTextareaRef}
-            className="body-editor"
-            aria-label="Body"
-            value={bodyText}
-            onChange={(event) => setBodyText(event.target.value)}
-            rows={14}
-            placeholder={BODY_PLACEHOLDER}
-          />
+          {bodyView === 'write' ? (
+            <textarea
+              ref={bodyTextareaRef}
+              className="body-editor"
+              aria-label="Body"
+              value={bodyText}
+              onChange={(event) => setBodyText(event.target.value)}
+              rows={14}
+              placeholder={BODY_PLACEHOLDER}
+            />
+          ) : (
+            <SubmissionPreview
+              title={title}
+              excerpt={excerpt}
+              tags={parseTagsInput(tagsInput)}
+              cover={cover}
+              content={parsedContent}
+              author={account?.displayName || name}
+            />
+          )}
           <p className="body-hint">
             Blank line = new paragraph · <code>### heading</code> · <code>&gt; quote</code> ·{' '}
             <code>```code```</code>
@@ -321,6 +398,13 @@ export function Submit() {
         </div>
 
         <ReadingTimeField readingTime={readingTime} content={parsedContent} />
+
+        <SubmissionChecklist
+          title={title}
+          excerpt={excerpt}
+          tags={parseTagsInput(tagsInput)}
+          content={parsedContent}
+        />
 
         <div className="write-form-actions">
           <button type="submit" className="btn btn-primary" disabled={saving}>

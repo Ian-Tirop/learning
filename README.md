@@ -129,6 +129,19 @@ database, real accounts, and real email — see
   list; followed topics get a *For you* filter on Blog/Community
   (`?feed=following`, stored per browser — no account needed).
 - **Keyboard**: `/` or ⌘K / Ctrl+K opens search from anywhere.
+- **Blog & Community lists**: sort (newest, oldest, most liked, quickest
+  read), a live result count with *Clear filters*, *Load more* paging (8 at
+  a time), and search terms highlighted in titles, excerpts and body
+  snippets. Filters live in the URL (`?tag=`, `?q=`, `?sort=`, `?author=`,
+  `?feed=following`), so any view is shareable.
+- **Community page**: a *Writers* spotlight (post count, likes, latest post
+  — click one to filter to their posts) and a "Write for the community"
+  call to action explaining submit → review → publish.
+- **Write page (`/submit`)**: Write/Preview toggle that renders the post as
+  readers will see it (topic illustration included), a formatting toolbar
+  (heading, quote, code, image), a live *Before you submit* checklist, and
+  an autosaved draft per browser that's restored on return
+  (`src/lib/submitDraft.js`) and cleared once submitted.
 - **Magazine layouts**: a featured post at the
   top of the unfiltered Blog/Community lists, a "the blog in numbers" strip
   (posts, topics, minutes of reading, community writers — all computed from

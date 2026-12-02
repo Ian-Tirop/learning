@@ -123,6 +123,14 @@ export async function getPostBySlug(slug, excludeVisitorId = null) {
   return rows[0] ? mapPostRow(rows[0]) : null
 }
 
+// The anonymous edit token for a submission. Fetched on its own, only by
+// the routes that check it, and deliberately never mapped onto the post
+// object (mapPostRow) — so it can't leak through any listing or response.
+export async function getPostEditToken(slug) {
+  const rows = await sql`SELECT edit_token FROM posts WHERE slug = ${slug} LIMIT 1`
+  return rows[0]?.edit_token || null
+}
+
 // Just the public-facing fields a share preview needs (/api/share/og image,
 // /api/share/page meta tags), and only for a published post — the status
 // check lives in the WHERE clause rather than in the caller so a draft,

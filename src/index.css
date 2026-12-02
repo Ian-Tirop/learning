@@ -302,6 +302,16 @@ code {
   overflow-wrap: break-word;
 }
 
+/* Text for screen readers only — present in the accessibility tree, not on screen. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ---------- Print ----------
    Printing (or "Save as PDF") an article should give just the article:
    no nav, footer, chat bubble, comments or engagement widgets, black ink

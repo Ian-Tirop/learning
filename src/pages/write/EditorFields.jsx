@@ -80,6 +80,10 @@ export function CoverPicker({ cover, onChange, onError }) {
           />
         </label>
       </div>
+      <p className="body-hint">
+        On the live site, posts show an illustration matched to their topic, so the colour you
+        pick here only appears in editor previews. Upload your own image to use that instead.
+      </p>
     </div>
   )
 }
