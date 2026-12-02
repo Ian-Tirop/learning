@@ -5,7 +5,7 @@
 // that cap, so any future new endpoint needs to fold into an existing
 // [action].js rather than add a new file.
 import crypto from 'node:crypto'
-import { createSubscriber, deleteSubscriber, createFeedback, getAdminSetting } from '../_lib/db.js'
+import { createSubscriber, deleteSubscriber, createFeedback, getAdminSetting, getRequestedTopics } from '../_lib/db.js'
 import { verifyUnsubscribeToken, sendContactMessageNotification } from '../_lib/email.js'
 import { withErrorHandling, trimmedString } from '../_lib/http.js'
 
@@ -128,6 +128,11 @@ async function handler(req, res) {
   if (action === 'unsubscribe' && req.method === 'GET') return handleUnsubscribe(req, res)
   if (action === 'feedback' && req.method === 'POST') return handleFeedback(req, res)
   if (action === 'contact' && req.method === 'POST') return handleContact(req, res)
+  if (action === 'requested-topics' && req.method === 'GET') {
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600')
+    res.status(200).json({ topics: await getRequestedTopics() })
+    return
+  }
 
   res.status(404).json({ error: 'Not found.' })
 }

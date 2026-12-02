@@ -15,6 +15,7 @@ import { getPostPath } from '../lib/postUrl'
 import { useReadingHistory } from '../hooks/useReadingHistory'
 import { ReadingMeter } from './ReadingMeter'
 import { useFollowedTopics } from '../hooks/useFollowedTopics'
+import { TopicHeader } from './Curation'
 
 const PAGE_SIZE = 8
 
@@ -40,7 +41,7 @@ function Highlight({ text, query }) {
   )
 }
 
-export function PostList({ posts, loading, emptyMessage }) {
+export function PostList({ posts, loading, emptyMessage, featureNewest = true }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTag = searchParams.get('tag')
   const activeAuthor = searchParams.get('author')
@@ -102,7 +103,7 @@ export function PostList({ posts, loading, emptyMessage }) {
   // Only the default, unfiltered list leads with a big featured row — once
   // a reader is searching, filtering or re-sorting, every result should
   // look equally weighted.
-  const featureFirst = !isFiltered
+  const featureFirst = featureNewest && !isFiltered
 
   // "Load more" paging. The limit resets whenever the filters change: it's
   // stored alongside the filter signature it was set for, and ignored once
@@ -161,24 +162,22 @@ export function PostList({ posts, loading, emptyMessage }) {
         </div>
       )}
 
-      {(activeTag || forYou) && (
+      {forYou && (
         <div className="topic-follow-bar">
-          {forYou ? (
-            <p>
-              Posts in the {followed.length} topic{followed.length === 1 ? '' : 's'} you follow ·{' '}
-              <Link to="/topics">Manage topics</Link>
-            </p>
-          ) : (
-            <button
-              type="button"
-              className={`btn btn-ghost topic-follow-btn${isFollowing(activeTag) ? ' following' : ''}`}
-              aria-pressed={isFollowing(activeTag)}
-              onClick={() => toggleFollow(activeTag)}
-            >
-              {isFollowing(activeTag) ? `Following #${activeTag}` : `Follow #${activeTag}`}
-            </button>
-          )}
+          <p>
+            Posts in the {followed.length} topic{followed.length === 1 ? '' : 's'} you follow ·{' '}
+            <Link to="/topics">Manage topics</Link>
+          </p>
         </div>
+      )}
+
+      {activeTag && !forYou && (
+        <TopicHeader
+          tag={activeTag}
+          posts={posts.filter((post) => post.tags.includes(activeTag))}
+          following={isFollowing(activeTag)}
+          onToggleFollow={() => toggleFollow(activeTag)}
+        />
       )}
 
       {!loading && (

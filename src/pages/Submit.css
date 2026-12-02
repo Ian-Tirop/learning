@@ -261,3 +261,27 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.prompt-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  font-family: var(--heading);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-h);
+
+  span {
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+}

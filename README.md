@@ -134,6 +134,20 @@ database, real accounts, and real email — see
   a time), and search terms highlighted in titles, excerpts and body
   snippets. Filters live in the URL (`?tag=`, `?q=`, `?sort=`, `?author=`,
   `?feed=following`), so any view is shareable.
+- **Editorial picks** (admin "Edit picks" button on Blog and Community,
+  stored as one JSON setting — `api/admin/[action].js` `curation`):
+  a *Start here* shelf of up to 4 hand-picked posts with one-line notes on
+  the Blog page, a large *Community pick* with a "why I picked it" note, and
+  the *Write this* prompt board. Each falls back to a sensible default
+  (most-liked posts / most-liked community post / built-in prompts) until
+  picks are set.
+- **Write this prompts**: each opens `/submit?topic=…&prompt=…` with the tag
+  pre-filled and the prompt shown above the form. Topics readers asked for
+  in the feedback form show "N readers asked for this" (aggregate counts
+  only, from `GET /api/inbox/requested-topics`).
+- **Topic headers**: filtering by a tag turns the list into a topic page —
+  name, description, post count, minutes of reading, Follow button and the
+  topic's illustration.
 - **Community page**: a *Writers* spotlight (post count, likes, latest post
   — click one to filter to their posts) and a "Write for the community"
   call to action explaining submit → review → publish.

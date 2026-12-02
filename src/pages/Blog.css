@@ -263,11 +263,6 @@
   }
 }
 
-.topic-follow-btn.following {
-  color: var(--accent);
-  border-color: var(--accent-border);
-}
-
 /* ---------- Results bar: count, clear, sort ---------- */
 
 .list-toolbar {

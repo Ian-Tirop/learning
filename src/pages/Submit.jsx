@@ -47,7 +47,10 @@ export function Submit() {
   const [email, setEmail] = useState(draft.email || '')
   const [title, setTitle] = useState(draft.title || '')
   const [excerpt, setExcerpt] = useState(draft.excerpt || '')
-  const [tagsInput, setTagsInput] = useState(draft.tagsInput || '')
+  // Arriving from a Community "Write this" prompt pre-fills its topic.
+  const promptTitle = isEdit ? '' : (searchParams.get('prompt') || '').slice(0, 120)
+  const promptTopic = isEdit ? '' : (searchParams.get('topic') || '').slice(0, 40)
+  const [tagsInput, setTagsInput] = useState(draft.tagsInput || promptTopic)
   const [bodyText, setBodyText] = useState(draft.bodyText || '')
   const [linkHref, setLinkHref] = useState(draft.linkHref || '')
   const [bodyView, setBodyView] = useState('write')
@@ -256,6 +259,13 @@ export function Submit() {
       </div>
 
       {error && <p className="comment-error write-error">{error}</p>}
+
+      {promptTitle && (
+        <p className="prompt-banner">
+          <span>Writing prompt</span>
+          {promptTitle}
+        </p>
+      )}
 
       {restoredDraft && (
         <p className="draft-banner" role="status">

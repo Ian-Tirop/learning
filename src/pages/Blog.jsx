@@ -1,4 +1,9 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { StartHereShelf } from '../components/Curation'
+import { CurationEditor } from '../components/CurationEditor'
+import { useCuration } from '../hooks/useCuration'
+import { useAdmin } from '../hooks/useAdmin'
 import { PostList } from '../components/PostList'
 import { usePublishedPosts } from '../hooks/usePublishedPosts'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -16,6 +21,13 @@ export function Blog() {
   // distinguishes a reader's post from Ian's own. Reader-authored posts
   // live on /community instead.
   const posts = allPosts.filter((post) => !post.submittedByName)
+  const [curation, setCuration] = useCuration()
+  const { effectiveIsAdmin } = useAdmin()
+  const [editing, setEditing] = useState(false)
+  // The shelf is for arriving readers — hide it once they're searching or
+  // filtering, where it'd just push results down.
+  const [searchParams] = useSearchParams()
+  const unfiltered = [...searchParams.keys()].length === 0
 
   useMetaDescription(
     `${posts.length} posts about code, design, and the process of learning both in public.`,
@@ -31,9 +43,25 @@ export function Blog() {
           learning both in public. Looking for posts from other readers?{' '}
           <Link to="/community">Visit the community page →</Link>
         </p>
+        {effectiveIsAdmin && (
+          <button type="button" className="btn btn-ghost curation-edit-btn" onClick={() => setEditing(true)}>
+            Edit picks
+          </button>
+        )}
       </div>
 
+      {!loading && unfiltered && <StartHereShelf posts={posts} curation={curation} />}
+
       <PostList posts={posts} loading={loading} emptyMessage="No posts yet — check back soon." />
+
+      {editing && (
+        <CurationEditor
+          curation={curation}
+          posts={allPosts}
+          onSaved={setCuration}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </section>
   )
 }

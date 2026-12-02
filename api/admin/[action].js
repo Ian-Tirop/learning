@@ -70,6 +70,30 @@ function hashResetToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
 }
 
+// Editorial picks shown on the Blog and Community pages: the "Start here"
+// shelf, the community pick, and the "Write this" prompts. Stored as one
+// JSON blob in admin_settings; everything is length-limited and only the
+// expected shape survives, since it's served publicly.
+const clean = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+const SLUG_PATTERN = /^[a-z0-9-]{1,200}$/
+
+function sanitizeCuration(input = {}) {
+  const startHere = (Array.isArray(input.startHere) ? input.startHere : [])
+    .map((item) => ({ slug: clean(item?.slug, 200), note: clean(item?.note, 160) }))
+    .filter((item) => SLUG_PATTERN.test(item.slug))
+    .slice(0, 4)
+  const pick = input.communityPick
+  const communityPick =
+    pick && SLUG_PATTERN.test(clean(pick.slug, 200))
+      ? { slug: clean(pick.slug, 200), note: clean(pick.note, 400) }
+      : null
+  const prompts = (Array.isArray(input.prompts) ? input.prompts : [])
+    .map((item) => ({ title: clean(item?.title, 120), tag: clean(item?.tag, 40).toLowerCase() }))
+    .filter((item) => item.title)
+    .slice(0, 8)
+  return { startHere, communityPick, prompts }
+}
+
 async function isTwoFactorEnabled() {
   return (await getAdminSetting('totp_enabled')) === 'true'
 }
@@ -306,6 +330,26 @@ async function handler(req, res) {
       'Your admin password was just reset using the emailed recovery link. If this wasn’t you, reset it again and check who can read your recovery inbox.',
     )
     res.status(200).json({ ok: true })
+    return
+  }
+
+  if (action === 'curation' && req.method === 'GET') {
+    const raw = await getAdminSetting('curation')
+    let curation = null
+    try {
+      curation = raw ? sanitizeCuration(JSON.parse(raw)) : null
+    } catch {
+      curation = null
+    }
+    res.status(200).json({ curation })
+    return
+  }
+
+  if (action === 'curation' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return
+    const curation = sanitizeCuration(req.body)
+    await setAdminSetting('curation', JSON.stringify(curation))
+    res.status(200).json({ curation })
     return
   }
 

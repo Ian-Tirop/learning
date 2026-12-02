@@ -1,4 +1,9 @@
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { CommunityPick, WritePrompts } from '../components/Curation'
+import { CurationEditor } from '../components/CurationEditor'
+import { useCuration } from '../hooks/useCuration'
+import { useAdmin } from '../hooks/useAdmin'
 import { Reveal } from '../components/Reveal'
 import { initials } from '../lib/initials'
 import { PostList } from '../components/PostList'
@@ -39,6 +44,10 @@ export function Community() {
   const writers = getWriters(posts)
   const [searchParams] = useSearchParams()
   const activeAuthor = searchParams.get('author')
+  const unfiltered = [...searchParams.keys()].length === 0
+  const [curation, setCuration] = useCuration()
+  const { effectiveIsAdmin } = useAdmin()
+  const [editing, setEditing] = useState(false)
 
   useMetaDescription(
     `${posts.length} posts submitted by readers and published on the blog.`,
@@ -55,7 +64,14 @@ export function Community() {
           same blog, different voices.{' '}
           <Link to="/blog">Looking for my own posts? →</Link>
         </p>
+        {effectiveIsAdmin && (
+          <button type="button" className="btn btn-ghost curation-edit-btn" onClick={() => setEditing(true)}>
+            Edit picks
+          </button>
+        )}
       </div>
+
+      {!loading && unfiltered && <CommunityPick posts={posts} curation={curation} />}
 
       {writers.length > 0 && (
         <Reveal as="section" className="community-writers" aria-labelledby="writers-heading">
@@ -94,8 +110,13 @@ export function Community() {
       <PostList
         posts={posts}
         loading={loading}
+        // The community pick above already gives one post the big
+        // treatment — a featured first row would repeat it.
+        featureNewest={false}
         emptyMessage="No community posts published yet — check back soon, or be the first to submit one."
       />
+
+      <WritePrompts curation={curation} />
 
       <Reveal as="section" className="community-cta" aria-labelledby="community-cta-heading">
         <div>
@@ -123,6 +144,15 @@ export function Community() {
           Start writing
         </Link>
       </Reveal>
+
+      {editing && (
+        <CurationEditor
+          curation={curation}
+          posts={allPosts}
+          onSaved={setCuration}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </section>
   )
 }

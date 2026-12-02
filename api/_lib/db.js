@@ -938,6 +938,21 @@ export async function deleteSubscriber(email) {
   await sql`DELETE FROM subscribers WHERE email = ${email}`
 }
 
+// How many readers asked for each topic in the Contact-page feedback form —
+// counts only, never who asked, so it's safe to serve publicly. Contact
+// messages (tagged "Contact · …") aren't topic requests and are skipped.
+export async function getRequestedTopics(limit = 12) {
+  const rows = await sql`
+    SELECT lower(interest) AS topic, count(*)::int AS requests
+    FROM feedback, unnest(interests) AS interest
+    WHERE interest NOT LIKE 'Contact · %'
+    GROUP BY lower(interest)
+    ORDER BY requests DESC, topic
+    LIMIT ${limit}
+  `
+  return rows
+}
+
 export async function createFeedback({
   id,
   name,
